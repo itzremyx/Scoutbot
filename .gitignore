@@ -6,3 +6,7 @@ data/
 
 # never commit deployment credentials
 .enzonic/
+
+# local scratch
+tmp/
+lb-test.png
