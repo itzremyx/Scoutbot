@@ -1,12 +1,12 @@
-const path = require('path');
-const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
-const { drawEditorFrame, THEMES } = require('./rankcard');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const { drawEditorFrame, THEMES, fitText, firstGrapheme } = require('./rankcard');
 
 // Japanese glyphs: Noto Sans JP is registered in rankcard.js (required above); add it to the stacks.
 const W = 900;
 const H = 340;
-const FONT = '22px "Noto Sans JP", Consolas, "Cascadia Mono", "Courier New", monospace';
-const TEXT_FONT = '20px "Noto Sans JP", Consolas, "Cascadia Mono", "Courier New", monospace';
+const FONT_STACK = '"Noto Sans JP", "Noto Emoji", Consolas, "Cascadia Mono", "Courier New", monospace';
+const FONT = `22px ${FONT_STACK}`;
+const TEXT_FONT = `20px ${FONT_STACK}`;
 
 const SYNTAX = {
   keyword: '#569cd6',
@@ -29,8 +29,6 @@ function drawTokens(ctx, x, y, tokens) {
     x += ctx.measureText(text).width;
   }
 }
-
-const shorten = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 // Short English greetings and goodbyes, shown as a code comment so they stay in the editor theme.
 const HELLOS = [
@@ -80,12 +78,20 @@ async function renderWelcomeCard({ username, avatarUrl, themeId, memberCount, jo
 
   drawEditorFrame(ctx, W, H, 'welcome.ts', theme);
 
+  // Keep the code line inside the card width; the avatar column starts around x≈690.
+  const CODE_MAX_W = 690 - 92;
+  ctx.font = FONT;
+  const codePrefixWidth = ctx.measureText('const member = ').width + ctx.measureText('"";').width;
+  const codeName = fitText(ctx, username, CODE_MAX_W - codePrefixWidth, '…', (name) => JSON.stringify(name));
+  const inviterPrefix = invitedBy ? `${invitedBy.tag} (${invitedBy.count})` : '';
+  const inviterName = invitedBy ? fitText(ctx, inviterPrefix, 300, '…', (name) => JSON.stringify(name)) : null;
+
   const inviterValue = invitedBy
-    ? [JSON.stringify(`${shorten(invitedBy.tag, 16)} (${invitedBy.count})`), SYNTAX.string]
+    ? [JSON.stringify(inviterName), SYNTAX.string]
     : ['null', SYNTAX.keyword];
   const lines = [
     [['// Scoutcode Welcome', SYNTAX.comment]],
-    [['const', SYNTAX.keyword], [' member', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(shorten(username, 20)), SYNTAX.string], [';', SYNTAX.punct]],
+    [['const', SYNTAX.keyword], [' member', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(codeName), SYNTAX.string], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' memberCount', SYNTAX.name], [' = ', SYNTAX.punct], [String(memberCount ?? 0), SYNTAX.number], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' joined', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(formatDate(joinDate)), SYNTAX.string], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' invitedBy', SYNTAX.name], [' = ', SYNTAX.punct], inviterValue, [';', SYNTAX.punct]],
@@ -115,10 +121,10 @@ async function renderWelcomeCard({ username, avatarUrl, themeId, memberCount, jo
   } else {
     ctx.fillStyle = theme.accent;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.font = '48px Consolas, "Courier New", monospace';
+    ctx.font = `48px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1e1e1e';
-    ctx.fillText((username[0] ?? '?').toUpperCase(), cx, cy + 16);
+    ctx.fillText(firstGrapheme(username).toUpperCase(), cx, cy + 16);
   }
   ctx.restore();
   ctx.beginPath();
@@ -130,7 +136,7 @@ async function renderWelcomeCard({ username, avatarUrl, themeId, memberCount, jo
   ctx.font = TEXT_FONT;
   ctx.textAlign = 'center';
   ctx.fillStyle = SYNTAX.text;
-  ctx.fillText(shorten(username, 14), cx, 218);
+  ctx.fillText(fitText(ctx, username, r * 2 + 40), cx, 218);
   ctx.fillStyle = theme.accent;
   ctx.fillText(`Member #${memberCount ?? 0}`, cx, 248);
 
@@ -146,9 +152,14 @@ async function renderFarewellCard({ username, avatarUrl, themeId, memberCount })
 
   drawEditorFrame(ctx, W, H, 'farewell.ts', theme);
 
+  const CODE_MAX_W = 690 - 92;
+  ctx.font = FONT;
+  const codePrefixWidth = ctx.measureText('const member = ').width + ctx.measureText('"";').width;
+  const codeName = fitText(ctx, username, CODE_MAX_W - codePrefixWidth, '…', (name) => JSON.stringify(name));
+
   const lines = [
     [['// Scoutcode Farewell', SYNTAX.comment]],
-    [['const', SYNTAX.keyword], [' member', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(shorten(username, 20)), SYNTAX.string], [';', SYNTAX.punct]],
+    [['const', SYNTAX.keyword], [' member', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(codeName), SYNTAX.string], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' memberCount', SYNTAX.name], [' = ', SYNTAX.punct], [String(memberCount ?? 0), SYNTAX.number], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' status', SYNTAX.name], [' = ', SYNTAX.punct], ['"left"', SYNTAX.string], [';', SYNTAX.punct]],
     [['// "', SYNTAX.comment], [pick(GOODBYES), SYNTAX.comment], ['"', SYNTAX.comment]],
@@ -176,10 +187,10 @@ async function renderFarewellCard({ username, avatarUrl, themeId, memberCount })
   } else {
     ctx.fillStyle = theme.accent;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.font = '48px Consolas, "Courier New", monospace';
+    ctx.font = `48px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1e1e1e';
-    ctx.fillText((username[0] ?? '?').toUpperCase(), cx, cy + 16);
+    ctx.fillText(firstGrapheme(username).toUpperCase(), cx, cy + 16);
   }
   ctx.restore();
   ctx.beginPath();
@@ -191,7 +202,7 @@ async function renderFarewellCard({ username, avatarUrl, themeId, memberCount })
   ctx.font = TEXT_FONT;
   ctx.textAlign = 'center';
   ctx.fillStyle = SYNTAX.text;
-  ctx.fillText(shorten(username, 14), cx, 218);
+  ctx.fillText(fitText(ctx, username, r * 2 + 40), cx, 218);
   ctx.fillStyle = theme.accent;
   ctx.fillText(`${memberCount ?? 0} members left`, cx, 248);
 

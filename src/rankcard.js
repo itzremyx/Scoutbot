@@ -1,19 +1,29 @@
 const path = require('path');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 
-// Japanese glyphs: register Noto Sans JP so usernames/text in kana/kanji do not render as tofu boxes.
+// Extra glyph coverage for usernames: Noto Sans JP for kana/kanji and Noto Emoji for emoji, so
+// neither renders as tofu boxes. Both are optional: a missing font only costs that coverage.
+// Skia resolves glyph-by-glyph through the stack, so the fallbacks below are enough.
 try {
   const jpFont = path.join(__dirname, '..', 'node_modules', '@embedpdf', 'fonts-jp', 'fonts', 'NotoSansJP-Regular.otf');
   GlobalFonts.registerFromPath(jpFont, 'Noto Sans JP');
 } catch (err) {
   console.error('[rankcard] failed to register JP font:', err.message);
 }
+try {
+  const emojiFont = path.join(__dirname, '..', 'assets', 'fonts', 'NotoEmoji-Regular.ttf');
+  GlobalFonts.registerFromPath(emojiFont, 'Noto Emoji');
+} catch (err) {
+  console.error('[rankcard] failed to register emoji font:', err.message);
+}
+
+const FONT_STACK = '"Noto Sans JP", "Noto Emoji", Consolas, "Cascadia Mono", "Courier New", monospace';
 
 const W = 900;
 const H = 340;
-const FONT = '22px "Noto Sans JP", Consolas, "Cascadia Mono", "Courier New", monospace';
-const TEXT_FONT = '20px "Noto Sans JP", Consolas, "Cascadia Mono", "Courier New", monospace';
-const SMALL_FONT = '16px "Noto Sans JP", Consolas, "Cascadia Mono", "Courier New", monospace';
+const FONT = `22px ${FONT_STACK}`;
+const TEXT_FONT = `20px ${FONT_STACK}`;
+const SMALL_FONT = `16px ${FONT_STACK}`;
 
 const SYNTAX = {
   keyword: '#569cd6',
@@ -125,7 +135,32 @@ function drawTokens(ctx, x, y, tokens) {
   }
 }
 
-const shorten = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+// Grapheme-aware helpers: a name can contain emoji sequences, flags or combining accents, so we
+// never slice by UTF-16 units (that splits surrogate pairs and leaves a broken half-glyph).
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const graphemes = (text) => (segmenter ? Array.from(segmenter.segment(String(text)), (s) => s.segment) : Array.from(String(text)));
+const firstGrapheme = (text) => graphemes(text)[0] ?? '?';
+
+const shorten = (text, max) => {
+  const parts = graphemes(String(text));
+  return parts.length > max ? `${parts.slice(0, max - 1).join('')}…` : String(text);
+};
+
+// Truncates `text` to `maxWidth` pixels using the context's current font. Measuring replaces the
+// old character-count limit, which clipped CJK names early and let wide glyphs overflow the card.
+function fitText(ctx, text, maxWidth, ellipsis = '…', format = (value) => value) {
+  const value = String(text ?? '');
+  if (maxWidth <= 0) return '';
+  if (ctx.measureText(format(value)).width <= maxWidth) return value;
+  let out = '';
+  for (const part of graphemes(value)) {
+    const candidate = out + part + ellipsis;
+    if (ctx.measureText(format(candidate)).width > maxWidth) break;
+    out += part;
+  }
+  if (out) return out.trimEnd() + ellipsis;
+  return ctx.measureText(format(ellipsis)).width <= maxWidth ? ellipsis : '';
+}
 
 // The shared code-editor chrome (window, tab, traffic lights, model glyph). Reused by the
 // welcome card so both cards stay visually in the same family.
@@ -187,10 +222,16 @@ async function renderRankCard({ username, avatarUrl, themeId, level, xp, floor, 
 
   drawEditorFrame(ctx, W, H, 'rank.ts', theme);
 
+  // Text runs stop before the avatar column (x≈690) so a long name never runs under the picture.
+  const CODE_MAX_W = 690 - 92;
+  ctx.font = FONT;
+  const codePrefixWidth = ctx.measureText('const user = ').width + ctx.measureText('"";').width;
+  const codeName = fitText(ctx, username, CODE_MAX_W - codePrefixWidth, '…', (name) => JSON.stringify(name));
+
   // Code body: a line-numbered gutter with the member's stats written as constants.
   const lines = [
     [['// Scoutcode Rank Card', SYNTAX.comment]],
-    [['const', SYNTAX.keyword], [' user', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(shorten(username, 20)), SYNTAX.string], [';', SYNTAX.punct]],
+    [['const', SYNTAX.keyword], [' user', SYNTAX.name], [' = ', SYNTAX.punct], [JSON.stringify(codeName), SYNTAX.string], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' level', SYNTAX.name], [' = ', SYNTAX.punct], [String(level), SYNTAX.number], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' xp', SYNTAX.name], [' = ', SYNTAX.punct], [String(xp), SYNTAX.number], [';', SYNTAX.punct]],
     [['const', SYNTAX.keyword], [' nextLevel', SYNTAX.name], [' = ', SYNTAX.punct], [String(next), SYNTAX.number], [';', SYNTAX.punct]],
@@ -240,10 +281,10 @@ async function renderRankCard({ username, avatarUrl, themeId, level, xp, floor, 
   } else {
     ctx.fillStyle = theme.accent;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.font = '48px Consolas, "Courier New", monospace';
+    ctx.font = `48px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1e1e1e';
-    ctx.fillText((username[0] ?? '?').toUpperCase(), cx, cy + 16);
+    ctx.fillText(firstGrapheme(username).toUpperCase(), cx, cy + 16);
   }
   ctx.restore();
   ctx.beginPath();
@@ -255,7 +296,7 @@ async function renderRankCard({ username, avatarUrl, themeId, level, xp, floor, 
   ctx.font = TEXT_FONT;
   ctx.textAlign = 'center';
   ctx.fillStyle = SYNTAX.text;
-  ctx.fillText(shorten(username, 14), cx, 218);
+  ctx.fillText(fitText(ctx, username, r * 2 + 40), cx, 218);
   ctx.fillStyle = theme.accent;
   ctx.fillText(`Level ${level} | #${rank}`, cx, 248);
 
@@ -278,13 +319,21 @@ async function renderLeaderboardCard({ entries, themeId }) {
     [['// Scoutcode Leaderboard', SYNTAX.comment]],
     [['const', SYNTAX.keyword], [' topTen', SYNTAX.name], [' = ', SYNTAX.punct], ['[', SYNTAX.punct]],
   ];
+  // Each row is measured with the real font: the name shrinks until the whole JSON string fits,
+  // so wide (CJK) names no longer push the XP total past the right edge.
+  ctx.font = FONT;
+  const rowMaxW = LB_W - 44 - 92;
   top.forEach((entry, i) => {
-    const name = shorten(entry.username, 12);
-    const row = `${i + 1}. ${name} — Lv ${entry.level} · ${entry.xp} XP`;
     const last = i === top.length - 1;
+    const tail = `${last ? ';' : ','}`;
+    const prefix = `${i + 1}. `;
+    const suffix = ` — Lv ${entry.level} · ${entry.xp} XP`;
+    const nameBudget = rowMaxW - ctx.measureText(prefix + '"').width - ctx.measureText(suffix + `"${tail}`).width;
+    const name = fitText(ctx, entry.username, nameBudget, '…', (value) => JSON.stringify(value).slice(1, -1));
+    const row = `${i + 1}. ${name} — Lv ${entry.level} · ${entry.xp} XP`;
     lines.push([
       [JSON.stringify(row), SYNTAX.string],
-      [last ? ';' : ',', SYNTAX.punct],
+      [tail, SYNTAX.punct],
     ]);
   });
   lines.push([
@@ -305,4 +354,4 @@ async function renderLeaderboardCard({ entries, themeId }) {
   return canvas.encode('png');
 }
 
-module.exports = { renderRankCard, renderLeaderboardCard, THEME_CHOICES, formatDuration, drawEditorFrame, THEMES };
+module.exports = { renderRankCard, renderLeaderboardCard, THEME_CHOICES, formatDuration, drawEditorFrame, THEMES, fitText, shorten, graphemes, firstGrapheme };
