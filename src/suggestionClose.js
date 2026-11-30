@@ -59,7 +59,7 @@ async function closeThread(thread, reason, summary) {
     if (!thread.archived) archivedOk = false;
   } catch (err) {
     console.error('Thread archive failed:', err);
-    await channel
+    await thread
       .send({
         content: `❌ Archiving this thread failed.\n${err.code ? `Discord error \`${err.code}\`` : ''} ${err.message}`,
         allowedMentions: { parse: [] },

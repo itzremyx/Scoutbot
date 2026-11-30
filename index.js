@@ -33,6 +33,7 @@ const stats = require('./src/stats');
 const weeklyreport = require('./src/weeklyreport');
 const dashboard = require('./src/dashboard');
 const suggestionClose = require('./src/suggestionClose');
+const mark = require('./src/mark');
 const { fail, isBotOwner, makeEmbed, sendLog } = require('./src/utils');
 
 if (!config.token) {
@@ -87,6 +88,7 @@ antiphish.register(client);
 // Registered at load like the modules above: a throw in one of the ClientReady schedulers used to
 // skip this one, which made reaction-based closing silently do nothing after a restart.
 suggestionClose.register(client);
+mark.register(client);
 
 function friendlyError(err) {
   if (err.code === 50013) return 'I am missing the permissions needed for this action.';
