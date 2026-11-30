@@ -63,8 +63,9 @@ const suggest = {
       ? forum.availableTags.find((available) => available.name.toLowerCase() === category.toLowerCase())
       : null;
 
-    const thread = await forum.threads
-      .create({
+    let thread;
+    try {
+      thread = await forum.threads.create({
         name: truncate(title, 100),
         appliedTags: tag ? [tag.id] : [],
         message: {
@@ -72,14 +73,18 @@ const suggest = {
           allowedMentions: { parse: [] },
         },
         reason: `Suggestion by ${interaction.user.username}`,
-      })
-      .catch((err) => {
-        console.error('Suggestion creation failed:', err.message);
-        return null;
       });
-
-    if (!thread) {
-      return interaction.editReply({ embeds: [makeEmbed('error', 'Suggestion failed', 'I could not create the forum post. Check my permissions in the suggestions channel.')] });
+    } catch (err) {
+      console.error('Suggestion creation failed:', err);
+      return interaction.editReply({
+        embeds: [
+          makeEmbed(
+            'error',
+            'Suggestion failed',
+            `I could not create the forum post.\nReason: ${err.message || 'Unknown error'}`,
+          ),
+        ],
+      });
     }
 
     // The first message carries the votes, so the two reactions are added by the bot.
