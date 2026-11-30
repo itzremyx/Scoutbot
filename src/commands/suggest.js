@@ -6,6 +6,7 @@ const {
 } = require('discord.js');
 const config = require('../config');
 const { addSuggestion, getSuggestion, setSuggestionStatus } = require('../suggestions');
+const { notifySuggestionAuthor } = require('../suggestionNotifications');
 const { fail, hasPerm, makeEmbed, truncate } = require('../utils');
 
 const STAFF = PermissionFlagsBits.ManageMessages;
@@ -124,7 +125,8 @@ function staffCommand(name, status) {
 
       await interaction.deferReply();
       const note = interaction.options.getString('note');
-      setSuggestionStatus(interaction.guild.id, interaction.channelId, status, interaction.user.id, note);
+      const updated = setSuggestionStatus(interaction.guild.id, interaction.channelId, status, interaction.user.id, note);
+      await notifySuggestionAuthor(interaction.client, updated, interaction.channel, status, note);
 
       const description = [
         `**Suggestion:** ${truncate(suggestion.title, 300)}`,

@@ -67,6 +67,11 @@ function buildConfig() {
     botRepoChannelId: process.env.BOT_REPO_CHANNEL_ID || '1568689855284777144',
     // Forum channel used by /suggest.
     suggestionChannelId: process.env.SUGGESTION_CHANNEL_ID || '1566492469393227866',
+    // Comma-separated roles allowed to use suggestion staff actions such as /mark.
+    suggestionStaffRoleIds: (process.env.SUGGESTION_STAFF_ROLE_IDS || '1568020506123173960,1568020415903834132,1568034634116243456')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
     // Role given to every member who joins (set by /role all; 0 = disabled).
     autoRoleId: process.env.AUTO_ROLE_ID || '1566953972290289764',
     // ScoutRadio: rename the voice channel while a track plays, and feed YouTube either a
