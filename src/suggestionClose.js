@@ -27,9 +27,25 @@ function isStaff(member) {
 // apply the forum's "Closed" tag when one exists so the post visibly says Closed, not just open.
 // Errors are surfaced instead of swallowed so a "doesn't close" failure is visible.
 async function closeThread(thread, reason, summary) {
-  if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
-  await thread.setLocked(true, reason).catch((err) => console.error('Thread lock failed:', err.message));
-  await thread.setArchived(true, reason).catch((err) => console.error('Thread archive failed:', err.message));
+  let lockedOk = false;
+  let archivedOk = false;
+  try {
+    await thread.setLocked(true, reason);
+    lockedOk = true;
+  } catch (err) {
+    console.error('Thread lock failed:', err.message);
+  }
+  try {
+    await thread.setArchived(true, reason);
+    archivedOk = true;
+  } catch (err) {
+    console.error('Thread archive failed:', err.message);
+  }
+
+  const status = summary && lockedOk && archivedOk ? summary : `⚠️ Could not fully close this thread.\nLocked: ${lockedOk ? '✅' : '❌'}\nArchived: ${archivedOk ? '✅' : '❌'}\nIf archiving failed, give the bot the **Manage Threads** permission in this forum channel.`;
+  if (summary || !lockedOk || !archivedOk) {
+    await thread.send({ content: status, allowedMentions: { parse: [] } }).catch(() => {});
+  }
 
   // Apply the forum "Closed" tag if available (only forum threads have tags).
   if (thread.parent && thread.parent.isTextBased && thread.parent.availableTags) {
