@@ -84,6 +84,9 @@ health.register(client);
 antinuke.register(client);
 alts.register(client);
 antiphish.register(client);
+// Registered at load like the modules above: a throw in one of the ClientReady schedulers used to
+// skip this one, which made reaction-based closing silently do nothing after a restart.
+suggestionClose.register(client);
 
 function friendlyError(err) {
   if (err.code === 50013) return 'I am missing the permissions needed for this action.';
@@ -110,7 +113,6 @@ client.once(Events.ClientReady, async (c) => {
   stats.startScheduler();
   weeklyreport.startScheduler(c);
   dashboard.start(c);
-  suggestionClose.register(c);
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {

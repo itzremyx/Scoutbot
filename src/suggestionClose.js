@@ -5,6 +5,7 @@ const {
   Events,
   MessageFlags,
   ModalBuilder,
+  PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
 } = require('discord.js');
@@ -19,7 +20,11 @@ const REASON_BUTTON = 'suggestion:close:reason:';
 const REASON_MODAL = 'suggestion:close:modal:';
 
 function isStaff(member) {
-  return Boolean(member && STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id)));
+  if (!member) return false;
+  if (STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id))) return true;
+  // Server admins and whoever holds Manage Threads can always close, so the bot does not stay
+  // silent for an owner whose account has no explicit staff role.
+  return member.permissions?.has?.(PermissionFlagsBits.ManageThreads) ?? false;
 }
 
 // Closing a thread means locking it (no new messages) and archiving it (removed from the open
@@ -27,6 +32,17 @@ function isStaff(member) {
 // apply the forum's "Closed" tag when one exists so the post visibly says Closed, not just open.
 // Errors are surfaced instead of swallowed so a "doesn't close" failure is visible.
 async function closeThread(thread, reason, summary) {
+  // The confirmation must be posted BEFORE archiving: an archived thread no longer accepts messages.
+  if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
+
+  // Apply the forum "Closed" tag BEFORE archiving; an archived thread can no longer be edited.
+  if (thread.parent?.availableTags) {
+    const closedTag = thread.parent.availableTags.find((tag) => tag.name.toLowerCase() === 'closed');
+    if (closedTag) {
+      await thread.setAppliedTags([closedTag.id]).catch((err) => console.error('Thread tag failed:', err.message));
+    }
+  }
+
   let lockedOk = false;
   let archivedOk = false;
   try {
@@ -42,21 +58,13 @@ async function closeThread(thread, reason, summary) {
     console.error('Thread archive failed:', err.message);
   }
 
-  const status = summary && lockedOk && archivedOk ? summary : `⚠️ Could not fully close this thread.\nLocked: ${lockedOk ? '✅' : '❌'}\nArchived: ${archivedOk ? '✅' : '❌'}\nIf archiving failed, give the bot the **Manage Threads** permission in this forum channel.`;
-  if (summary || !lockedOk || !archivedOk) {
-    await thread.send({ content: status, allowedMentions: { parse: [] } }).catch(() => {});
-  }
-
-  // Apply the forum "Closed" tag if available (only forum threads have tags).
-  if (thread.parent && thread.parent.isTextBased && thread.parent.availableTags) {
-    const closedTag = thread.parent.availableTags.find((tag) => tag.name.toLowerCase() === 'closed');
-    if (closedTag) {
-      try {
-        await thread.setAppliedTags([closedTag.id]).catch((err) => console.error('Thread tag failed:', err.message));
-      } catch (err) {
-        console.error('Thread tag failed:', err.message);
-      }
-    }
+  if (!lockedOk || !archivedOk) {
+    await thread
+      .send({
+        content: `⚠️ Could not fully close this thread.\nLocked: ${lockedOk ? '✅' : '❌'}\nArchived: ${archivedOk ? '✅' : '❌'}`,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
   }
 }
 
@@ -124,16 +132,33 @@ function register(client) {
   client.on(Events.MessageReactionAdd, async (reaction, user) => {
     try {
       if (user.bot) return;
+
+      // Partials: after a restart the reacted message/thread is not cached, so everything below
+      // (channel, guild, emoji) can be null/partial. Resolve them before any check.
+      if (reaction.partial) await reaction.fetch().catch(() => {});
+      if (reaction.message?.partial) await reaction.message.fetch().catch(() => {});
+      if (!reaction.message?.channel && reaction.message?.channelId) {
+        await reaction.message.fetch().catch(() => {});
+      }
+
       // Votes on the starter message are 👍/👎; only the two closing emoji act here.
       if (reaction.emoji.name !== ACCEPT_EMOJI && reaction.emoji.name !== DECLINE_EMOJI) return;
 
-      const channel = reaction.message.channel;
+      const channel = reaction.message?.channel ?? (await client.channels.fetch(reaction.message?.channelId).catch(() => null));
       if (!channel?.isThread?.()) return;
-      const guild = reaction.message.guild;
+      const guild = channel.guild ?? reaction.message?.guild ?? client.guilds.cache.get(channel.guildId);
       if (!guild) return;
 
       const member = await guild.members.fetch(user.id).catch(() => null);
-      if (!isStaff(member)) return;
+      if (!isStaff(member)) {
+        await channel
+          .send({
+            content: `<@${user.id}> — you need a staff role to close suggestions.`,
+            allowedMentions: { parse: [] },
+          })
+          .catch(() => {});
+        return;
+      }
 
       // Any thread can be closed by staff with a reaction; /suggest threads are also tracked
       // in the suggestion store, others are simply locked + archived.
