@@ -189,7 +189,10 @@ async function runTool(name, args) {
 // Calls the chat API. MiniMax-M3.1-Flash always thinks, and its thinking counts toward the token limit.
 // With tools, the model may call them; each call is run, reported through onProgress, and sent back
 // until the model answers in text.
-async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = config.ai.reasoningEffort, model = activeModel(), tools = null, onProgress = () => {} } = {}) {
+async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = config.ai.reasoningEffort, model = activeModel(), tools = null, onProgress = () => {}, meta = null } = {}) {
+  // meta records which model answered and why, so the caller can tell the user the bot is degraded.
+  // It is per call (not module state) so concurrent requests never overwrite each other.
+  if (meta) Object.assign(meta, { requested: model, answered: null, fallback: false, reason: null, breakerOpen: false });
   if (!config.ai.apiKey) {
     throw new Error('The AI is not configured. Set AI_API_KEY in the .env file.');
   }
@@ -248,9 +251,13 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   // Circuit breaker: if the primary has failed FAILURE_THRESHOLD times in a row,
   // skip it and go straight to the fallback until the cooldown expires.
   let fallbackUsed = !fallbackName || fallbackName === activeModelName;
+  // Why the fallback is answering: shown to the user, so "the bot is degraded" is never silent.
+  let fallbackReason = null;
   if (budget.isBreakerOpen() && !fallbackUsed) {
     fallbackUsed = true;
     activeModelName = fallbackName;
+    fallbackReason = 'the main model is temporarily offline';
+    if (meta) meta.breakerOpen = true;
     console.warn(`AI circuit breaker open → ${fallbackName}`);
     onProgress(`${fallbackName} is answering instead…`);
   }
@@ -258,6 +265,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   const useFallback = (why) => {
     fallbackUsed = true;
     activeModelName = fallbackName;
+    if (!fallbackReason) fallbackReason = why;
     console.warn(`AI fallback (${why}) → ${fallbackName}`);
     onProgress(`${fallbackName} is answering instead…`);
   };
@@ -278,7 +286,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
         return await ask(activeModelName, withTools, 'required');
       }
       if (!result.response.ok && !fallbackUsed && canSwitch(result.response.status)) {
-        useFallback(`HTTP ${result.response.status}`);
+        useFallback(`the main model returned an error (HTTP ${result.response.status})`);
         if (!lastFailureRecorded) { budget.recordFailure(); lastFailureRecorded = true; }
         return await ask(activeModelName, withTools, toolChoice);
       }
@@ -288,7 +296,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
         const routedTo = result.data.model;
         if (!fallbackUsed) {
           // Primary was silently routed elsewhere: switch to the fallback instead.
-          useFallback(`API routed ${activeModelName} to ${routedTo}`);
+          useFallback(`the provider served ${routedTo} instead of ${activeModelName}`);
           return await ask(activeModelName, withTools, toolChoice);
         }
         // Fallback was also routed: accept whatever works instead of hard-failing.
@@ -350,6 +358,13 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
 
     // The primary answered: close the breaker (this is also how it recovers from half-open).
     if (!fallbackUsed) budget.recordSuccess();
+
+    // Remember what answered, so callers can be honest about a degraded reply.
+    if (meta) {
+      meta.answered = data.model ?? activeModelName;
+      meta.fallback = fallbackUsed;
+      meta.reason = fallbackUsed ? fallbackReason : null;
+    }
 
     // Count tokens from the API's usage report. If it is missing, estimate about 4 characters per token.
     const replyLength = data.choices?.[0]?.message?.content?.length ?? 0;
@@ -483,11 +498,14 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
     role: 'user',
     content: speaker + ': ' + question + (imageUrls.length ? '\n[Image attached]' : ''),
   };
+  // Per-request record of which model answered and whether the fallback stood in.
+  const meta = {};
   let answer;
   try {
     answer = await callModel(systemPrompt(botName, speaker, userId, guildId), [...history, userMessage], {
       tools: TOOLS,
       onProgress,
+      meta,
     });
   } catch (err) {
     const configuredVisionModel = config.ai.visionModel;
@@ -500,14 +518,23 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
       model: visionModel,
       tools: TOOLS,
       onProgress,
+      meta,
     });
   }
 
-  // If the provider served a different model than requested (silent routing or fallback),
-  // tell the user so billing/privacy expectations stay honest.
-  const actualModel = lastModel();
-  if (actualModel && actualModel !== activeModel()) {
-    answer += `\n\n*(Answered by ${actualModel} instead of the configured ${activeModel()}.)*`;
+  // Be honest when the answer did not come from the configured model: either the circuit breaker
+  // was open, the primary failed and the fallback took over, or the provider silently routed to
+  // another model. Otherwise a degraded bot looks identical to a healthy one. The note is only
+  // appended to what the user sees: history and memory keep the clean answer.
+  let note = '';
+  if (meta.fallback && meta.reason) {
+    const extra = meta.breakerOpen ? ' It is retried automatically, so this clears up on its own.' : '';
+    note = `\n\n*(Degraded answer: ${meta.answered ?? 'the fallback model'} stood in for ${meta.requested} — ${meta.reason}.${extra})*`;
+  } else {
+    const actualModel = lastModel();
+    if (actualModel && actualModel !== activeModel()) {
+      note = `\n\n*(Answered by ${actualModel} instead of the configured ${activeModel()}.)*`;
+    }
   }
 
   // Keep image URLs out of store.json: Discord CDN links can expire and should not be persisted.
@@ -517,7 +544,7 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
   store.save();
 
   void learnFromExchange(guildId, userId, speaker, question, answer);
-  return answer;
+  return answer + note;
 }
 
 // Generates images from a text prompt. Uses its own daily cap and the ScoutCode image endpoint.
