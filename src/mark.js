@@ -3,12 +3,13 @@ const config = require('./config');
 const { makeEmbed } = require('./utils');
 
 // Tags /mark can apply on the suggestion forum; created automatically if missing.
-const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review'];
+const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review', 'Declined'];
 const MARK_EMOJIS = {
   Done: '✅',
   'In Progress': '🔄',
   Approved: '⭐',
   'Waiting for Review': '⏳',
+  Declined: '❌',
 };
 
 async function ensureMarkTags(forum) {
@@ -36,7 +37,7 @@ function register(client) {
       const embed = makeEmbed(
         'info',
         'Like this idea?',
-        'Vote with 👍 or 👎 on the first message.\n\nStaff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Closed)',
+        'Vote with 👍 or 👎 on the first message.\n\nStaff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Declined)',
       );
       await thread.send({ embeds: [embed] }).catch(() => {});
     } catch (err) {

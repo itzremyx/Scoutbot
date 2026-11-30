@@ -256,6 +256,15 @@ function register(client) {
           await thread?.messages?.fetch(promptId).then((m) => m.delete()).catch(() => {});
         }
       }
+
+      // /mark Declined submits here: customId = mark:decline:<threadId>
+      if (interaction.isModalSubmit() && interaction.customId.startsWith('mark:decline:')) {
+        if (!isStaff(interaction.member)) {
+          return interaction.reply({ content: 'You need a staff role to decline a suggestion.', flags: MessageFlags.Ephemeral });
+        }
+        const [, , threadId] = interaction.customId.split(':');
+        await declineWithReason(interaction, threadId);
+      }
     } catch (err) {
       console.error('Suggestion button handler failed:', err.message);
       if (!interaction.replied && !interaction.deferred) {
@@ -265,4 +274,4 @@ function register(client) {
   });
 }
 
-module.exports = { register, isStaff, STAFF_ROLE_IDS };
+module.exports = { register, isStaff, STAFF_ROLE_IDS, closeThread };

@@ -1,16 +1,28 @@
-const { ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const {
+  ActionRowBuilder,
+  ChannelType,
+  MessageFlags,
+  ModalBuilder,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+} = require('discord.js');
+const { closeThread } = require('../suggestionClose');
+const { getSuggestion, setSuggestionStatus } = require('../suggestions');
+const { makeEmbed, sendLog } = require('../utils');
 
-// Priority tags staff can apply to a forum thread with /mark. The chosen tag replaces the others
-// so it is the visible priority status of the post.
-const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review'];
+// Priority tags /mark can apply on a forum thread. Done and Declined also close the thread.
+const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review', 'Declined'];
 const MARK_EMOJIS = {
   Done: '✅',
   'In Progress': '🔄',
   Approved: '⭐',
   'Waiting for Review': '⏳',
+  Declined: '❌',
 };
 
-// Make sure the four priority tags exist on the forum, adding the missing ones to the tag list.
+// Make sure the priority tags exist on the forum, adding the missing ones to the tag list.
 async function ensureMarkTags(forum) {
   const existing = new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t]));
   const tags = [...existing.values()];
@@ -47,18 +59,60 @@ module.exports = {
       return interaction.reply({ content: 'Use /mark inside a forum thread.', flags: MessageFlags.Ephemeral });
     }
 
+    const tag = interaction.options.getString('tag', true);
     const tags = await ensureMarkTags(channel.parent);
-    const tagId = tags.get(interaction.options.getString('tag', true).toLowerCase());
+    const tagId = tags.get(tag.toLowerCase());
     if (!tagId) {
       return interaction.reply({ content: 'That tag does not exist on this forum.', flags: MessageFlags.Ephemeral });
     }
 
-    // The /mark tag is the priority status: replace the other tags with it.
+    const suggestion = getSuggestion(interaction.guild.id, channel.id);
+
+    // Done closes the thread exactly like the ✅ reaction.
+    if (tag === 'Done') {
+      await closeThread(
+        channel,
+        `Accepted via /mark by ${interaction.user.username}`,
+        `✅ Suggestion accepted and closed by ${interaction.user}, this thread is now locked and archived.`,
+      );
+      if (suggestion) setSuggestionStatus(interaction.guild.id, channel.id, 'accepted', interaction.user.id);
+      await sendLog(interaction.guild, {
+        embeds: [
+          makeEmbed(
+            'success',
+            'Suggestion accepted',
+            `**Post:** ${channel.name}\n**Accepted by:** <@${interaction.user.id}>`,
+          ),
+        ],
+      });
+      return interaction.reply({ content: 'Suggestion accepted and closed.', flags: MessageFlags.Ephemeral });
+    }
+
+    // Declined needs a reason, just like the ❌ reaction: open a modal, then close + DM the author.
+    if (tag === 'Declined') {
+      const modal = new ModalBuilder()
+        .setCustomId(`mark:decline:${channel.id}`)
+        .setTitle('Decline this suggestion')
+        .addComponents(
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder()
+              .setCustomId('reason')
+              .setLabel('Reason (sent to the author)')
+              .setStyle(TextInputStyle.Paragraph)
+              .setPlaceholder('Why is this suggestion not accepted?')
+              .setMaxLength(1000)
+              .setRequired(true),
+          ),
+        );
+      return interaction.showModal(modal);
+    }
+
+    // Any other tag is just applied as the priority status (replaces the others).
     await channel.setAppliedTags([tagId], 'Priority tag set with /mark').catch((err) => {
       console.error('mark setAppliedTags failed:', err.message);
       return interaction.reply({ content: 'Failed to apply the tag.', flags: MessageFlags.Ephemeral });
     });
 
-    return interaction.reply({ content: `Tag **${interaction.options.getString('tag', true)}** applied.`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: `Tag **${tag}** applied.`, flags: MessageFlags.Ephemeral });
   },
 };
