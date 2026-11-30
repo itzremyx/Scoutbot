@@ -467,9 +467,10 @@ async function onThreadDelete(thread) {
 
 async function onThreadUpdate(oldThread, newThread) {
   if (!newThread.guild || !shouldLog(newThread.guild, 'threads')) return;
+  // Locked changes are intentionally not logged: closing a suggestion thread runs lock + close +
+  // archive as separate updates and would otherwise flood the log channel.
   const changes = changesOf(
     ['Name', diff(oldThread.name, newThread.name)],
-    ['Locked', diff(oldThread.locked, newThread.locked, (v) => (v ? 'Yes' : 'No'))],
     ['Slowmode', diff(oldThread.rateLimitPerUser, newThread.rateLimitPerUser, (v) => `${v ?? 0}s`)],
   );
   if (!changes.length) return;
