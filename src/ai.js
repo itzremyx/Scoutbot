@@ -422,7 +422,7 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
   const translation = await require("./translate").translateToEnglish(question).catch(() => null);
   if (translation) {
     onProgress("Translating your message…");
-    question = "English: " + translation + "\\n\\n" + question;
+    question = `English: ${translation}\n\n${question}`;
   }
   const userMessage = { role: 'user', content: multimodalContent(`${speaker}: ${question}`, imageUrls) };
   const historyMessage = {
