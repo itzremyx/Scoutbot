@@ -135,6 +135,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.isStringSelectMenu() || interaction.isButton()) {
       return await loader.handleComponent(interaction);
     }
+
+    if (interaction.isAutocomplete()) {
+      const command = loader.findCommand(interaction.commandName);
+      if (command && typeof command.autocomplete === 'function') {
+        return await command.autocomplete(interaction);
+      }
+      return;
+    }
   } catch (err) {
     console.error(err);
     await fail(interaction, friendlyError(err)).catch(() => {});

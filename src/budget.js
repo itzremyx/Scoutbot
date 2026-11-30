@@ -171,6 +171,73 @@ function setCooldown(seconds) { state().cooldownSeconds = seconds; store.save();
 function setPaused(paused) { state().paused = paused; store.save(); }
 function resetToday() { const budget = state(); budget.tokensToday = 0; budget.callsToday = 0; budget.imageCallsToday = 0; budget.imageUsers = {}; store.save(); }
 
+// --- Circuit Breaker ---
+// Opens when the primary model fails FAILURE_THRESHOLD times in a row.
+// While open, every request skips the primary and goes straight to the fallback.
+// After BREAKER_COOLDOWN_MS the breaker enters half-open: the next request tries
+// the primary again; if it succeeds, the breaker closes.
+const FAILURE_THRESHOLD = 3;
+const BREAKER_COOLDOWN_MS = 120_000; // 2 minutes, fixed (not configurable at runtime).
+
+function breakerState() {
+  const b = (store.data.breaker ??= { open: false, failures: 0, openedAt: null, lastFailureAt: null, closedAt: null });
+  b.failures ??= 0;
+  b.openedAt ??= null;
+  b.lastFailureAt ??= null;
+  b.closedAt ??= null;
+  return b;
+}
+
+function isBreakerOpen() {
+  const b = breakerState();
+  if (!b.open) return false;
+  // Half-open: let one request through after the cooldown.
+  if (b.openedAt && Date.now() - b.openedAt >= BREAKER_COOLDOWN_MS) return false;
+  return true;
+}
+
+function recordFailure() {
+  const b = breakerState();
+  b.failures += 1;
+  b.lastFailureAt = Date.now();
+  if (b.failures >= FAILURE_THRESHOLD && !b.open) {
+    b.open = true;
+    b.openedAt = Date.now();
+    console.warn(`[breaker] Primary model failed ${b.failures} times — circuit OPEN, using fallback only`);
+    health.alertOwner(
+      'AI circuit breaker opened',
+      `The primary AI model failed ${b.failures} consecutive times. Switching to fallback-only until it recovers.\nFailure threshold: ${FAILURE_THRESHOLD}. Cooldown: ${BREAKER_COOLDOWN_MS / 1000}s.`,
+    ).catch(() => {});
+  }
+  store.save();
+}
+
+function recordSuccess() {
+  const b = breakerState();
+  if (b.failures === 0 && !b.open) return; // nothing to do
+  b.failures = 0;
+  if (b.open) {
+    b.open = false;
+    b.closedAt = Date.now();
+    console.warn('[breaker] Circuit CLOSED — primary model recovered');
+    health.alertOwner('AI circuit breaker closed', 'The primary AI model is working again.').catch(() => {});
+  }
+  store.save();
+}
+
+function breakerSummary() {
+  const b = breakerState();
+  return {
+    open: b.open,
+    failures: b.failures,
+    threshold: FAILURE_THRESHOLD,
+    openedAt: b.openedAt,
+    closedAt: b.closedAt,
+    lastFailureAt: b.lastFailureAt,
+    cooldownMs: BREAKER_COOLDOWN_MS,
+  };
+}
+
 module.exports = {
   assertAvailable,
   assertImagesAvailable,
@@ -186,4 +253,9 @@ module.exports = {
   setCooldown,
   setPaused,
   resetToday,
+  // Circuit breaker
+  isBreakerOpen,
+  recordFailure,
+  recordSuccess,
+  breakerSummary,
 };

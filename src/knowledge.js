@@ -39,6 +39,7 @@ const SCOUTCODE = [
   "doctor: Check channels, permissions, AI and stored data (bot owner only)",
   "download: Download ScoutCode — the coding harness for any model",
   "duplicate: Mark a reported issue as a duplicate",
+  "faq: Frequently asked questions — saved answers anyone can view",
   "giveaway: Run giveaways",
   "health: Check the bot health and service status",
   "help: Show the commands by category",

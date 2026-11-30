@@ -71,8 +71,17 @@ const botstats = {
 // Shared by /botstats ai: shows the budget status.
 function aiEmbed(title) {
   const s = budget.status();
+  const b = budget.breakerSummary();
   const limit = Number.isFinite(s.limit) ? s.limit.toLocaleString('en-US') : 'unlimited';
   const imageLimit = Number.isFinite(s.imageLimit) ? s.imageLimit.toLocaleString('en-US') : 'unlimited';
+  let breakerLine;
+  if (b.open) {
+    breakerLine = `🔴 Open (since <t:${Math.floor(b.openedAt / 1000)}:R>)`;
+  } else if (b.failures > 0) {
+    breakerLine = `🟡 ${b.failures}/${b.threshold} consecutive failures (last <t:${Math.floor(b.lastFailureAt / 1000)}:R>)`;
+  } else {
+    breakerLine = '🟢 Closed';
+  }
   return makeEmbed('info', title, null).addFields(
     { name: 'Configured model', value: `\`${ai.activeModel()}\``, inline: true },
     { name: 'Last provider model', value: ai.lastModel() ? `\`${ai.lastModel()}\`` : 'Not used yet', inline: true },
@@ -81,6 +90,7 @@ function aiEmbed(title) {
     { name: 'Cooldown', value: `${s.cooldownSeconds}s per user`, inline: true },
     { name: 'Daily limit', value: limit, inline: true },
     { name: 'Images today', value: `${s.imageCallsToday} / ${imageLimit}`, inline: true },
+    { name: 'Circuit breaker', value: breakerLine, inline: false },
     { name: `Used today (${s.day})`, value: `${s.tokensToday.toLocaleString('en-US')} tokens, ${s.callsToday} calls`, inline: false },
     { name: 'All time', value: `${s.totalTokens.toLocaleString('en-US')} tokens, ${s.totalCalls} calls, ${s.totalImageCalls.toLocaleString('en-US')} images`, inline: false },
   );

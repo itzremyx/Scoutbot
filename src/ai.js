@@ -2,6 +2,7 @@ const config = require('./config');
 const store = require('./storage');
 const memory = require('./memory');
 const budget = require('./budget');
+const health = require('./health');
 const { SCOUTCODE, SUPPORT_FOCUS } = require('./knowledge');
 
 const MAX_HISTORY = 20; // messages kept per channel (about 10 exchanges)
@@ -244,7 +245,16 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   // whenever the primary model fails for any reason: rejected/renamed model, timeout, rate limit,
   // outage, even a dropped connection — one switch per request is enough.
   const fallbackName = config.ai.fallbackModel;
+  // Circuit breaker: if the primary has failed FAILURE_THRESHOLD times in a row,
+  // skip it and go straight to the fallback until the cooldown expires.
   let fallbackUsed = !fallbackName || fallbackName === activeModelName;
+  const startedWithFallback = fallbackUsed; // true if we never even tried the primary
+  if (budget.isBreakerOpen() && !fallbackUsed) {
+    fallbackUsed = true;
+    activeModelName = fallbackName;
+    console.warn(`AI circuit breaker open → ${fallbackName}`);
+    onProgress(`${fallbackName} is answering instead…`);
+  }
 
   const useFallback = (why) => {
     fallbackUsed = true;
@@ -256,6 +266,9 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   const canSwitch = (status) => status !== 401 && status !== 403;
 
   // One round: ask the current model, dropping to the fallback once on any failure.
+  // Track whether we've already recorded the primary failure for this callModel invocation.
+  let lastFailureRecorded = false;
+
   const askOnce = async (withTools, toolChoice) => {
     try {
       const result = await ask(activeModelName, withTools, toolChoice);
@@ -267,6 +280,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       }
       if (!result.response.ok && !fallbackUsed && canSwitch(result.response.status)) {
         useFallback(`HTTP ${result.response.status}`);
+        budget.recordFailure(); lastFailureRecorded = true;
         return await ask(activeModelName, withTools, toolChoice);
       }
       // Some proxy routes return HTTP 200 while silently executing a different model.
@@ -286,7 +300,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       return result;
     } catch (err) {
       if (fallbackUsed) throw err;
-      useFallback(err.message);
+      useFallback(err.message); budget.recordFailure(); lastFailureRecorded = true;
       try {
         return await ask(activeModelName, withTools, toolChoice);
       } catch (err2) {
@@ -309,6 +323,16 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
         : { type: 'function', function: { name: forcedToolName } }
       : null;
     let { response, data, payload } = await askOnce(useTools, toolChoice);
+
+    // Circuit breaker: record success/failure based on which model answered.
+    if (!startedWithFallback && !fallbackUsed) {
+      // Primary model answered (response.ok is checked below).
+      budget.recordSuccess();
+    } else if (!startedWithFallback && !lastFailureRecorded && fallbackUsed) {
+      // We switched to fallback during this request → primary failed.
+      budget.recordFailure();
+      lastFailureRecorded = true;
+    }
 
     if (!response.ok) {
       const reason = data.error?.message ?? data.base_resp?.status_msg ?? response.statusText;
