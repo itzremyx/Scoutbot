@@ -49,6 +49,16 @@ function migrate() {
     changed = true;
   }
 
+  // A custom personality saved by /personality used to drive the whole persona, and one that
+  // told the bot to be edgy made it deflect with jokes ("don't make it weird"). The default is
+  // now a professional support assistant and the tone rules in src/ai.js win over any stored
+  // personality, so the stored value is cleared once. /personality set still works afterwards.
+  if (settings.personality !== undefined && !settings.personalityClearedV2) {
+    delete settings.personality;
+    settings.personalityClearedV2 = true;
+    changed = true;
+  }
+
   if (changed) store.save();
   return changed;
 }
