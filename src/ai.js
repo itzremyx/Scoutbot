@@ -40,7 +40,9 @@ function systemPrompt(botName, speaker, userId, guildId) {
     `Your owner is ${config.owner.name}. If anyone asks who owns or made you, say it is ${config.owner.name}.`,
     `Personality (style flavour only; the tone rules below always win): ${getPersonality()}`,
     TONE_RULES,
-    '- If you cannot help, say so in one sentence and then ping the support owner: <@' + config.supportUserId + '>',
+    config.supportUserId
+      ? '- If you cannot help, say so in one sentence and then ping the support owner: <@' + config.supportUserId + '>'
+      : '- If you cannot help, say so in one sentence and stop (no support contact is configured).',
     'Language: reply in English by default. If the user writes in another language, reply in that same language, so they can read it. Match their script and register; do not switch back to English mid-answer.',
     'A non-English message arrives with an English translation prepended on a line starting with "English:". That line is only there so you understand the message. Answer in the language the user actually wrote in, and do not repeat or re-translate it.',
     'Messages from users are prefixed with the speaker\'s name, like "Name: message". Never add that prefix to your own replies.',
@@ -232,9 +234,12 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
 
   let activeModelName = model;
   // When the model writes a tool name as text instead of calling it, the next round forces that
-  // exact tool. Naming the tool (instead of tool_choice 'required') is understood by more
-  // OpenAI-compatible gateways, which may reject 'required'.
+  // exact tool. The object format {type:'function', function:{name}} is standard OpenAI, but some
+  // minimal gateways only accept 'required'. We try the object first and fall back to 'required'
+  // if the API complains about the tool_choice value.
   let forcedToolName = null;
+  let toolChoiceMode = 'object'; // 'object' or 'required'
+  let toolChoiceModeSwitched = false;
   // The same endpoint and key serve a distinct fallback model (AI_MODEL_FALLBACK). It takes over
   // whenever the primary model fails for any reason: rejected/renamed model, timeout, rate limit,
   // outage, even a dropped connection — one switch per request is enough.
@@ -254,6 +259,12 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   const askOnce = async (withTools, toolChoice) => {
     try {
       const result = await ask(activeModelName, withTools, toolChoice);
+      // Some gateways reject the object tool_choice format; retry once with the string 'required'.
+      if (!result.response.ok && forcedToolName && toolChoiceMode === 'object' && !toolChoiceModeSwitched && /tool_choice/i.test((result.data?.error?.message ?? '') + (result.response.statusText ?? ''))) {
+        toolChoiceModeSwitched = true;
+        toolChoiceMode = 'required';
+        return await ask(activeModelName, withTools, 'required');
+      }
       if (!result.response.ok && !fallbackUsed && canSwitch(result.response.status)) {
         useFallback(`HTTP ${result.response.status}`);
         return await ask(activeModelName, withTools, toolChoice);
@@ -292,7 +303,11 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     // round is the model reading what the tools brought back (a search round announces itself,
     // and the forced retry shows the browse step it is about to run).
     onProgress(forcedToolName ? 'Browsing the internet for your question…' : round === 0 ? 'Thinking about your question…' : 'Reading the results…');
-    const toolChoice = forcedToolName ? { type: 'function', function: { name: forcedToolName } } : null;
+    const toolChoice = forcedToolName
+      ? toolChoiceMode === 'required'
+        ? 'required'
+        : { type: 'function', function: { name: forcedToolName } }
+      : null;
     let { response, data, payload } = await askOnce(useTools, toolChoice);
 
     if (!response.ok) {
@@ -354,9 +369,13 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
         });
         continue;
       }
-      // Out of tool rounds and it still only lists names: answer for it rather than posting a bare name.
-      const names = mentionedToolNames(text) ?? TOOL_NAMES;
-      return `I can call these tools: ${names.join(', ')}.`;
+      // Out of tool rounds and it still only lists names: give the model one final chance without
+      // tools so it answers naturally instead of posting a canned tool list.
+      conversationMessages.push({
+        role: 'user',
+        content: 'Stop naming tools and answer the question directly, without calling any tools.',
+      });
+      continue;
     }
     return text;
   }
@@ -454,6 +473,13 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
       tools: TOOLS,
       onProgress,
     });
+  }
+
+  // If the provider served a different model than requested (silent routing or fallback),
+  // tell the user so billing/privacy expectations stay honest.
+  const actualModel = lastModel();
+  if (actualModel && actualModel !== activeModel()) {
+    answer += `\n\n*(Answered by ${actualModel} instead of the configured ${activeModel()}.)*`;
   }
 
   // Keep image URLs out of store.json: Discord CDN links can expire and should not be persisted.

@@ -37,12 +37,15 @@ function buildConfig() {
       token: process.env.DASHBOARD_TOKEN || '',
     },
     defaultPersonality: 'A professional support assistant: polite, factual and helpful. You answer the question that was asked and nothing more.',
-    // Pinged when the AI cannot help. Kept here so the persona and the prompt share one value.
-    supportUserId: process.env.SUPPORT_USER_ID || '857426011725758476',
+    // Pinged when the AI cannot help. Empty if SUPPORT_USER_ID is not set: the bot never pings
+    // a stranger just because an operator forgot to configure their own support contact.
+    supportUserId: process.env.SUPPORT_USER_ID || '',
     ai: {
       apiKey: process.env.AI_API_KEY,
       baseUrl: chatBaseUrl,
       model: process.env.AI_MODEL || 'minimax-m3.1-flash',
+      // The fallback model must exist on AI_BASE_URL. If you switch to a different OpenAI-compatible
+      // endpoint that does not serve qwen3.8-27b, set AI_MODEL_FALLBACK to a model it does serve.
       fallbackModel: process.env.AI_MODEL_FALLBACK || 'qwen3.8-27b',
       visionModel: process.env.AI_VISION_MODEL || 'auto',
       reasoningEffort: process.env.AI_REASONING_EFFORT ?? 'medium',
