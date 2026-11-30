@@ -13,7 +13,7 @@ const CATEGORIES = {
   giveaways: { label: 'Giveaways', emoji: String.fromCodePoint(0x1F389), description: 'Start and manage giveaways with entry requirements and rerolls', commands: ['giveaway'] },
   backups: { label: 'Backups', emoji: String.fromCodePoint(0x1F4BE), description: 'Save and restore roles and channels, with daily automatic snapshots', commands: ['backup'] },
   logs: { label: 'Logs', emoji: String.fromCodePoint(0x1F4DC), description: 'Activity logs, setup and transcript search', commands: ['logs', 'setup', 'transcript'] },
-  community: { label: 'Community', emoji: String.fromCodePoint(0x1F4A1), description: 'Saved tags, suggestions and translation', commands: ['tag', 'suggest', 'mark', 'accept', 'decline', 'duplicate', 'translate'] },
+  community: { label: 'Community', emoji: String.fromCodePoint(0x1F4A1), description: 'Saved tags, suggestions and translation', commands: ['tag', 'suggest', 'mark', 'duplicate', 'translate'] },
   ai: { label: 'AI', emoji: String.fromCodePoint(0x1F916), description: 'Ask questions, draw images, memory and personality', commands: ['ask', 'imagine', 'image-quota', 'prompt-history', 'memory', 'personality'] },
   invites: { label: 'Invites', emoji: String.fromCodePoint(0x1F465), description: 'Invite counts and leaderboard', commands: ['invites'] },
   utility: { label: 'Utility', emoji: String.fromCodePoint(0x1F9F0), description: 'Server and user information, health, AFK and reminders', commands: ['help', 'health', 'ping', 'avatar', 'userinfo', 'serverinfo', 'afk', 'remind', 'changelog', 'download', 'link'] },

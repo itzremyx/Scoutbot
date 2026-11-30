@@ -29,9 +29,14 @@ const MARK_EMOJIS = {
 };
 
 // Make sure the priority tags exist on the forum, adding the missing ones to the tag list.
+// Existing priority tags are kept but their emoji is set so the tag list stays consistent.
 async function ensureMarkTags(forum) {
   const existing = new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t]));
-  const tags = [...existing.values()];
+  const tags = [];
+  for (const t of forum.availableTags) {
+    const emoji = MARK_TAGS.includes(t.name) ? MARK_EMOJIS[t.name] : t.emoji;
+    tags.push({ id: t.id, name: t.name, moderated: t.moderated, emoji });
+  }
   for (const name of MARK_TAGS) {
     if (!existing.has(name.toLowerCase())) {
       tags.push({ name, moderated: false, emoji: MARK_EMOJIS[name] });

@@ -37,7 +37,7 @@ function register(client) {
       const embed = makeEmbed(
         'info',
         'Like this idea?',
-        'Vote with 👍 or 👎 on the first message.\n\nStaff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Declined)',
+        'Staff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Declined)',
       );
       await thread.send({ embeds: [embed] }).catch(() => {});
     } catch (err) {

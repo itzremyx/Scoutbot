@@ -1,5 +1,4 @@
 const {
-  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
@@ -13,18 +12,8 @@ const { fail, hasPerm, makeEmbed, truncate } = require('../utils');
 
 const STAFF = PermissionFlagsBits.ManageMessages;
 const STATUS_STYLE = {
-  accepted: { kind: 'success', emoji: '✅', label: 'Accepted' },
-  declined: { kind: 'error', emoji: '❌', label: 'Declined' },
   duplicate: { kind: 'warn', emoji: '🔁', label: 'Duplicate' },
 };
-
-function voteButton() {
-  return new ButtonBuilder()
-    .setCustomId('suggestion:vote')
-    .setLabel('Vote on the first message')
-    .setEmoji('🗳️')
-    .setStyle(ButtonStyle.Secondary);
-}
 
 const suggest = {
   guildOnly: true,
@@ -87,21 +76,23 @@ const suggest = {
       });
     }
 
-    // The first message carries the votes, so the two reactions are added by the bot.
+    // The bot adds the ❌ reaction to the starter message: staff close the thread with it.
     const starter = await thread.fetchStarterMessage().catch(() => null);
     if (starter) {
-      await starter.react('👍').catch(() => {});
-      await starter.react('👎').catch(() => {});
       await starter.react('❌').catch(() => {});
     }
 
-    const callout = makeEmbed(
-      'info',
-      'Like this idea?',
-      'Vote with 👍 or 👎 on the first message.\n\nStaff: `/accept` · `/decline` · `/duplicate` inside this post',
-    );
-    const row = new ActionRowBuilder().addComponents(voteButton());
-    await thread.send({ embeds: [callout], components: [row] }).catch(() => {});
+    await thread
+      .send({
+        embeds: [
+          makeEmbed(
+            'info',
+            'Like this idea?',
+            'Staff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Declined)',
+          ),
+        ],
+      })
+      .catch(() => {});
 
     addSuggestion(interaction.guild.id, thread.id, {
       authorId: interaction.user.id,
@@ -114,12 +105,6 @@ const suggest = {
     });
   },
 };
-
-async function voteCounts(thread) {
-  const starter = await thread.fetchStarterMessage({ force: true }).catch(() => null);
-  const count = (emoji) => Math.max(0, (starter?.reactions?.cache?.get(emoji)?.count ?? 0) - 1);
-  return { up: count('👍'), down: count('👎') };
-}
 
 function staffCommand(name, status) {
   const style = STATUS_STYLE[status];
@@ -141,12 +126,10 @@ function staffCommand(name, status) {
 
       await interaction.deferReply();
       const note = interaction.options.getString('note');
-      const votes = await voteCounts(interaction.channel);
       setSuggestionStatus(interaction.guild.id, interaction.channelId, status, interaction.user.id, note);
 
       const description = [
         `**Suggestion:** ${truncate(suggestion.title, 300)}`,
-        `**Votes:** 👍 ${votes.up} · 👎 ${votes.down}`,
         `**Decided by:** <@${interaction.user.id}>`,
         ...(note ? [`\n${note}`] : []),
       ].join('\n');
@@ -158,8 +141,6 @@ function staffCommand(name, status) {
   };
 }
 
-const accept = staffCommand('accept', 'accepted');
-const decline = staffCommand('decline', 'declined');
 const duplicate = staffCommand('duplicate', 'duplicate');
 
-module.exports = { suggest, accept, decline, duplicate };
+module.exports = { suggest, duplicate };
