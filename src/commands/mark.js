@@ -7,57 +7,62 @@ const {
   TextInputBuilder,
   TextInputStyle,
 } = require('discord.js');
-const { closeThread, applyStatusTag } = require('../suggestionClose');
+const { closeThread, reopenThread } = require('../suggestionClose');
+const { ensureMarkTags, applyStatusTag } = require('../suggestionTags');
+const { hasMarkRole } = require('../suggestionPermissions');
 const { getSuggestion, setSuggestionStatus } = require('../suggestions');
 const { makeEmbed, sendLog } = require('../utils');
 
-// /mark is allowed for these staff roles only
-const MARK_ROLE_IDS = ['1568020506123173960', '1568020415903834132', '1568034634116243456'];
+const ACTIONS = [
+  ['done', 'Mark the suggestion as done and archive it', 'Done'],
+  ['in-progress', 'Mark the suggestion as in progress', 'In Progress'],
+  ['approved', 'Approve the suggestion', 'Approved'],
+  ['waiting-for-review', 'Put the suggestion back in review', 'Waiting for Review'],
+  ['declined', 'Decline the suggestion with a required reason', 'Declined'],
+  ['duplicate', 'Archive this suggestion as an old duplicate post', 'Duplicate'],
+];
 
-function hasMarkRole(member) {
-  return member.roles.cache.some((r) => MARK_ROLE_IDS.includes(r.id));
+function reasonModal(action, threadId) {
+  return new ModalBuilder()
+    .setCustomId(`mark:reason:${action}:${threadId}`)
+    .setTitle(action === 'duplicate' ? 'Mark as duplicate' : 'Decline this suggestion')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('reason')
+          .setLabel('Reason (sent to the author)')
+          .setStyle(TextInputStyle.Paragraph)
+          .setPlaceholder(action === 'duplicate' ? 'Link or explain the original post.' : 'Why is this suggestion declined?')
+          .setMaxLength(1000)
+          .setRequired(true),
+      ),
+    );
 }
 
-// Priority tags /mark can apply on a forum thread. Done and Declined also close the thread.
-const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review', 'Declined'];
-const MARK_EMOJIS = {
-  Done: '✅',
-  'In Progress': '🔄',
-  Approved: '⭐',
-  'Waiting for Review': '⏳',
-  Declined: '❌',
-};
+const dataBuilder = new SlashCommandBuilder()
+  .setName('mark')
+  .setDescription('Set a suggestion status (staff)');
 
-// Make sure the priority tags exist on the forum, adding the missing ones to the tag list.
-// Existing priority tags are kept but their emoji is set so the tag list stays consistent.
-async function ensureMarkTags(forum) {
-  const existing = new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t]));
-  const tags = [];
-  for (const t of forum.availableTags) {
-    const emoji = MARK_TAGS.includes(t.name) ? MARK_EMOJIS[t.name] : t.emoji;
-    tags.push({ id: t.id, name: t.name, moderated: t.moderated, emoji });
-  }
-  for (const name of MARK_TAGS) {
-    if (!existing.has(name.toLowerCase())) {
-      tags.push({ name, moderated: false, emoji: MARK_EMOJIS[name] });
-    }
-  }
-  await forum.setAvailableTags(tags, 'Add /mark priority tags').catch(() => {});
-  return new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t.id]));
+for (const [name, description] of ACTIONS) {
+  dataBuilder.addSubcommand((subcommand) => subcommand.setName(name).setDescription(description));
+}
+dataBuilder.addSubcommand((subcommand) => subcommand.setName('reopen').setDescription('Reopen an archived suggestion and return it to In Progress'));
+
+async function logStatus(guild, channel, user, status, reason = null) {
+  await sendLog(guild, {
+    embeds: [
+      makeEmbed(
+        'info',
+        'Suggestion status changed',
+        `**Post:** ${channel.name}\n**Status:** ${status}\n**Changed by:** <@${user.id}>${reason ? `\n**Reason:** ${reason}` : ''}`,
+      ),
+    ],
+  });
 }
 
 module.exports = {
   guildOnly: true,
-  data: new SlashCommandBuilder()
-    .setName('mark')
-    .setDescription('Set a priority tag on this thread (staff)')
-    .addStringOption((option) =>
-      option
-        .setName('tag')
-        .setDescription('Tag to apply as the priority status')
-        .setRequired(true)
-        .addChoices(...MARK_TAGS.map((name) => ({ name, value: name }))),
-    ),
+  data: dataBuilder,
 
   async execute(interaction) {
     if (!hasMarkRole(interaction.member)) {
@@ -72,61 +77,49 @@ module.exports = {
       return interaction.reply({ content: 'Use /mark inside a forum thread.', flags: MessageFlags.Ephemeral });
     }
 
-    const tag = interaction.options.getString('tag', true);
-    const tags = await ensureMarkTags(channel.parent);
-    const tagId = tags.get(tag.toLowerCase());
-    if (!tagId) {
-      return interaction.reply({ content: 'That tag does not exist on this forum.', flags: MessageFlags.Ephemeral });
-    }
-
+    const action = interaction.options.getSubcommand();
     const suggestion = getSuggestion(interaction.guild.id, channel.id);
 
-    // Done closes the thread exactly like the ✅ reaction.
-    if (tag === 'Done') {
-      await applyStatusTag(channel, 'Done', MARK_EMOJIS.Done);
+    if (action === 'reopen') {
+      const result = await reopenThread(
+        channel,
+        `Reopened by ${interaction.user.username}`,
+        `This suggestion was reopened by ${interaction.user.username} and is back in progress.`,
+      );
+      if (!result.unlockedOk || !result.unarchivedOk) {
+        return interaction.reply({ content: 'I could not fully reopen this suggestion.', flags: MessageFlags.Ephemeral });
+      }
+      if (suggestion) setSuggestionStatus(interaction.guild.id, channel.id, 'open', interaction.user.id, 'Reopened');
+      await logStatus(interaction.guild, channel, interaction.user, 'In Progress');
+      return interaction.reply({ content: 'Suggestion reopened and marked In Progress.', flags: MessageFlags.Ephemeral });
+    }
+
+    const actionInfo = ACTIONS.find(([name]) => name === action);
+    if (!actionInfo) return interaction.reply({ content: 'Unknown suggestion status.', flags: MessageFlags.Ephemeral });
+    const [, , tagName] = actionInfo;
+    await ensureMarkTags(channel.parent);
+
+    if (action === 'declined' || action === 'duplicate') {
+      return interaction.showModal(reasonModal(action, channel.id));
+    }
+
+    const tagged = await applyStatusTag(channel, tagName);
+    if (!tagged) return interaction.reply({ content: 'I could not apply that status tag.', flags: MessageFlags.Ephemeral });
+
+    if (action === 'done') {
       await closeThread(
         channel,
         `Accepted via /mark by ${interaction.user.username}`,
-        `✅ Suggestion accepted and closed by ${interaction.user}, this thread is now locked and archived.`,
+        `Suggestion marked Done by ${interaction.user.username}; this thread is now locked and archived.`,
       );
       if (suggestion) setSuggestionStatus(interaction.guild.id, channel.id, 'accepted', interaction.user.id);
-      await sendLog(interaction.guild, {
-        embeds: [
-          makeEmbed(
-            'success',
-            'Suggestion accepted',
-            `**Post:** ${channel.name}\n**Accepted by:** <@${interaction.user.id}>`,
-          ),
-        ],
-      });
-      return interaction.reply({ content: 'Suggestion accepted and closed.', flags: MessageFlags.Ephemeral });
+      await logStatus(interaction.guild, channel, interaction.user, 'Done');
+      return interaction.reply({ content: 'Suggestion marked Done and archived.', flags: MessageFlags.Ephemeral });
     }
 
-    // Declined needs a reason, just like the ❌ reaction: open a modal, then close + DM the author.
-    if (tag === 'Declined') {
-      const modal = new ModalBuilder()
-        .setCustomId(`mark:decline:${channel.id}`)
-        .setTitle('Decline this suggestion')
-        .addComponents(
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder()
-              .setCustomId('reason')
-              .setLabel('Reason (sent to the author)')
-              .setStyle(TextInputStyle.Paragraph)
-              .setPlaceholder('Why is this suggestion not accepted?')
-              .setMaxLength(1000)
-              .setRequired(true),
-          ),
-        );
-      return interaction.showModal(modal);
-    }
-
-    // Any other tag is just applied as the priority status (replaces the others).
-    await channel.setAppliedTags([tagId], 'Priority tag set with /mark').catch((err) => {
-      console.error('mark setAppliedTags failed:', err.message);
-      return interaction.reply({ content: 'Failed to apply the tag.', flags: MessageFlags.Ephemeral });
-    });
-
-    return interaction.reply({ content: `Tag **${tag}** applied.`, flags: MessageFlags.Ephemeral });
+    const status = action.replaceAll('-', '_');
+    if (suggestion) setSuggestionStatus(interaction.guild.id, channel.id, status, interaction.user.id);
+    await logStatus(interaction.guild, channel, interaction.user, tagName);
+    return interaction.reply({ content: `Suggestion marked **${tagName}**.`, flags: MessageFlags.Ephemeral });
   },
 };

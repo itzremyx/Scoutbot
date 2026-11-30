@@ -52,6 +52,7 @@ const SCOUTCODE = [
   "lock: Lock a channel or ticket thread",
   "lockdown: Put the server into lockdown mode",
   "logs: Configure the activity logs",
+  "mark: Set a suggestion status, archive duplicates, or reopen a suggestion (staff)",
   "memory: See and manage what the bot remembers",
   "modlog: Show moderation actions",
   "nick: Change a member's nickname in this server",

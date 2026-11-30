@@ -1,43 +1,36 @@
 const { ChannelType, Events } = require('discord.js');
 const config = require('./config');
 const { makeEmbed } = require('./utils');
+const { ensureMarkTags } = require('./suggestionTags');
 
-// Tags /mark can apply on the suggestion forum; created automatically if missing.
-const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review', 'Declined'];
-const MARK_EMOJIS = {
-  Done: '✅',
-  'In Progress': '🔄',
-  Approved: '⭐',
-  'Waiting for Review': '⏳',
-  Declined: '❌',
-};
-
-async function ensureMarkTags(forum) {
-  const existing = new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t]));
-  const tags = [...existing.values()];
-  for (const name of MARK_TAGS) {
-    if (!existing.has(name.toLowerCase())) {
-      tags.push({ name, moderated: false, emoji: MARK_EMOJIS[name] });
-    }
+async function syncSuggestionForum(client) {
+  if (!config.suggestionChannelId) return false;
+  const forum = await client.channels.fetch(config.suggestionChannelId).catch(() => null);
+  if (!forum || forum.type !== ChannelType.GuildForum) {
+    console.error('Suggestion tag sync skipped: configured channel is not a forum.');
+    return false;
   }
-  await forum.setAvailableTags(tags, 'Add /mark priority tags').catch(() => {});
-  return new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t.id]));
+  await ensureMarkTags(forum);
+  return true;
 }
 
-// Post the info embed in a new suggestion-forum thread so members know how to vote and staff how to
-// set the priority tag with /mark.
 function register(client) {
+  // Keep the forum tags and their emojis correct after every restart, even if no new suggestion
+  // is created and nobody uses /mark.
+  client.once(Events.ClientReady, () => syncSuggestionForum(client).catch((err) => {
+    console.error('Suggestion startup tag sync failed:', err.message);
+  }));
+
   client.on(Events.ThreadCreate, async (thread) => {
     try {
       if (!thread.parent || thread.parent.type !== ChannelType.GuildForum) return;
       if (!config.suggestionChannelId || thread.parent.id !== config.suggestionChannelId) return;
 
       await ensureMarkTags(thread.parent);
-
       const embed = makeEmbed(
         'info',
-        'Like this idea?',
-        'Staff: `/mark` inside this post (Done · In Progress · Approved · Waiting for Review · Declined)',
+        'Suggestion status',
+        'Staff: use `/mark done`, `/mark duplicate`, `/mark declined`, `/mark reopen`, or another `/mark` status inside this post.',
       );
       await thread.send({ embeds: [embed] }).catch(() => {});
     } catch (err) {
@@ -46,4 +39,4 @@ function register(client) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, syncSuggestionForum };

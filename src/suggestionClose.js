@@ -11,6 +11,8 @@ const {
 } = require('discord.js');
 const { getSuggestion, setSuggestionStatus } = require('./suggestions');
 const { makeEmbed, sendLog } = require('./utils');
+const { applyStatusTag: applySyncedStatusTag } = require('./suggestionTags');
+const { hasMarkRole } = require('./suggestionPermissions');
 
 // Staff roles allowed to close a suggestion thread with a reaction.
 const STAFF_ROLE_IDS = ['1568020506123173960', '1568020415903834132', '1568034634116243456'];
@@ -99,6 +101,29 @@ async function closeThread(thread, reason, summary) {
   await thread.reactions.removeAll().catch((err) => console.error('Thread reaction clear failed:', err.message));
 }
 
+async function reopenThread(thread, reason, summary) {
+  let unlockedOk = false;
+  let unarchivedOk = false;
+  try {
+    await thread.setLocked(false, reason);
+    unlockedOk = true;
+  } catch (err) {
+    console.error('Thread unlock failed:', err.message);
+  }
+  try {
+    await thread.setArchived(false, reason);
+    unarchivedOk = true;
+  } catch (err) {
+    console.error('Thread unarchive failed:', err.message);
+  }
+
+  if (unlockedOk && unarchivedOk) {
+    await applySyncedStatusTag(thread, 'In Progress');
+    if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
+  }
+  return { unlockedOk, unarchivedOk };
+}
+
 // The reason pop-up is opened from a button the bot posts in the thread, because a reaction
 // produces no interaction of its own to answer with a modal.
 function reasonRow(threadId, promptMessageId) {
@@ -118,6 +143,9 @@ async function declineWithReason(interaction, threadId) {
   }
 
   const reason = interaction.fields.getTextInputValue('reason').trim();
+  if (!reason) {
+    return interaction.reply({ content: 'A reason is required.', flags: MessageFlags.Ephemeral });
+  }
   const suggestion = getSuggestion(interaction.guild.id, threadId);
 
   await applyStatusTag(thread, 'Declined', MARK_EMOJIS.Declined);
@@ -158,6 +186,46 @@ async function declineWithReason(interaction, threadId) {
     content: 'Suggestion closed and the author was notified.',
     flags: MessageFlags.Ephemeral,
   });
+}
+
+async function duplicateWithReason(interaction, threadId) {
+  const thread = await interaction.guild.channels.fetch(threadId).catch(() => null);
+  if (!thread || !thread.isThread()) {
+    return interaction.reply({ content: 'That suggestion thread no longer exists.', flags: MessageFlags.Ephemeral });
+  }
+
+  const reason = interaction.fields.getTextInputValue('reason').trim();
+  if (!reason) {
+    return interaction.reply({ content: 'A reason is required.', flags: MessageFlags.Ephemeral });
+  }
+  const suggestion = getSuggestion(interaction.guild.id, threadId);
+
+  await applyStatusTag(thread, 'Duplicate', '\ud83d\udd01');
+  await closeThread(
+    thread,
+    `Duplicate by ${interaction.user.username}: ${reason}`,
+    `Suggestion marked as a duplicate by ${interaction.user.username}; this thread is now an old post.\nReason: ${reason}`,
+  );
+  if (suggestion) setSuggestionStatus(interaction.guild.id, threadId, 'duplicate', interaction.user.id, reason);
+
+  await sendLog(interaction.guild, {
+    embeds: [
+      makeEmbed(
+        'warn',
+        'Suggestion marked duplicate',
+        `**Post:** ${thread.name}\n**Marked by:** <@${interaction.user.id}>\n**Reason:** ${reason}`,
+      ),
+    ],
+  });
+
+  if (suggestion?.authorId) {
+    const author = await interaction.client.users.fetch(suggestion.authorId).catch(() => null);
+    await author?.send({
+      embeds: [makeEmbed('warn', 'Your suggestion is a duplicate', `**Suggestion:** ${suggestion.title ?? thread.name}\n**Reason:** ${reason}`)],
+    }).catch(() => {});
+  }
+
+  return interaction.reply({ content: 'Suggestion marked duplicate, archived, and the author was notified.', flags: MessageFlags.Ephemeral });
 }
 
 function register(client) {
@@ -286,6 +354,15 @@ function register(client) {
         const [, , threadId] = interaction.customId.split(':');
         await declineWithReason(interaction, threadId);
       }
+
+      if (interaction.isModalSubmit() && interaction.customId.startsWith('mark:reason:')) {
+        if (!hasMarkRole(interaction.member)) {
+          return interaction.reply({ content: 'You need an allowed staff role to use /mark.', flags: MessageFlags.Ephemeral });
+        }
+        const [, , action, threadId] = interaction.customId.split(':');
+        if (action === 'duplicate') return duplicateWithReason(interaction, threadId);
+        if (action === 'declined') return declineWithReason(interaction, threadId);
+      }
     } catch (err) {
       console.error('Suggestion button handler failed:', err.message);
       if (!interaction.replied && !interaction.deferred) {
@@ -295,4 +372,4 @@ function register(client) {
   });
 }
 
-module.exports = { register, isStaff, STAFF_ROLE_IDS, closeThread, applyStatusTag };
+module.exports = { register, isStaff, STAFF_ROLE_IDS, closeThread, reopenThread, applyStatusTag };
