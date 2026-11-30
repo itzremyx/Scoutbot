@@ -75,6 +75,9 @@ async function closeThread(thread, reason, summary) {
       })
       .catch(() => {});
   }
+
+  // Clear reactions so no one can re-open or vote on a closed thread.
+  await thread.reactions.removeAll().catch((err) => console.error('Thread reaction clear failed:', err.message));
 }
 
 // The reason pop-up is opened from a button the bot posts in the thread, because a reaction
