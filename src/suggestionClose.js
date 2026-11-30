@@ -54,9 +54,11 @@ async function closeThread(thread, reason, summary) {
   try {
     await thread.setArchived(true, reason);
     archivedOk = true;
+    // Discord sometimes reports success without actually archiving; confirm the state.
+    await thread.fetch().catch(() => {});
+    if (!thread.archived) archivedOk = false;
   } catch (err) {
     console.error('Thread archive failed:', err);
-    // If archiving failed, tell staff where they can see it (thread may not accept messages anymore).
     await channel
       .send({
         content: `❌ Archiving this thread failed.\n${err.code ? `Discord error \`${err.code}\`` : ''} ${err.message}`,
