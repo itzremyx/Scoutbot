@@ -87,6 +87,7 @@ const suggest = {
     if (starter) {
       await starter.react('👍').catch(() => {});
       await starter.react('👎').catch(() => {});
+      await starter.react('❌').catch(() => {});
     }
 
     const callout = makeEmbed(

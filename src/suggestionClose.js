@@ -1,0 +1,193 @@
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  Events,
+  MessageFlags,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+} = require('discord.js');
+const { getSuggestion, setSuggestionStatus } = require('./suggestions');
+const { makeEmbed, sendLog } = require('./utils');
+
+// Staff roles allowed to close a suggestion thread with a reaction.
+const STAFF_ROLE_IDS = ['1568020506123173960', '1568020415903834132', '1568034634116243456'];
+const ACCEPT_EMOJI = '✅';
+const DECLINE_EMOJI = '❌';
+const REASON_BUTTON = 'suggestion:close:reason:';
+const REASON_MODAL = 'suggestion:close:modal:';
+
+function isStaff(member) {
+  return Boolean(member && STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id)));
+}
+
+// Locking stops new messages, archiving removes the post from the forum's open list: together
+// they are what "closing" a forum suggestion means.
+async function closeThread(thread, reason) {
+  await thread.setLocked(true, reason).catch((err) => console.error('Suggestion lock failed:', err.message));
+  await thread.setArchived(true, reason).catch((err) => console.error('Suggestion archive failed:', err.message));
+}
+
+// The reason pop-up is opened from a button the bot posts in the thread, because a reaction
+// produces no interaction of its own to answer with a modal.
+function reasonRow(threadId, promptMessageId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${REASON_BUTTON}${threadId}:${promptMessageId}`)
+      .setLabel('Specify reason')
+      .setEmoji(DECLINE_EMOJI)
+      .setStyle(ButtonStyle.Danger),
+  );
+}
+
+async function declineWithReason(interaction, threadId) {
+  const thread = await interaction.guild.channels.fetch(threadId).catch(() => null);
+  if (!thread || !thread.isThread()) {
+    return interaction.reply({ content: 'That suggestion thread no longer exists.', flags: MessageFlags.Ephemeral });
+  }
+
+  const reason = interaction.fields.getTextInputValue('reason').trim();
+  const suggestion = getSuggestion(interaction.guild.id, threadId);
+
+  await closeThread(thread, `Declined by ${interaction.user.username}: ${reason}`);
+  setSuggestionStatus(interaction.guild.id, threadId, 'declined', interaction.user.id, reason);
+
+  await sendLog(interaction.guild, {
+    embeds: [
+      makeEmbed(
+        'warn',
+        'Suggestion declined',
+        `**Post:** ${thread.name}\n**Declined by:** <@${interaction.user.id}>\n**Reason:** ${reason}`,
+      ),
+    ],
+  });
+
+  // Tell the author why, by DM, as asked. A closed DM is not an error worth reporting.
+  if (suggestion?.authorId) {
+    const author = await interaction.client.users.fetch(suggestion.authorId).catch(() => null);
+    await author
+      ?.send({
+        embeds: [
+          makeEmbed(
+            'error',
+            'Your suggestion was not accepted',
+            `**Suggestion:** ${suggestion.title ?? thread.name}\n**Reason:** ${reason}`,
+          ),
+        ],
+      })
+      .catch(() => {});
+  }
+
+  return interaction.reply({
+    content: 'Suggestion closed and the author was notified.',
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+function register(client) {
+  client.on(Events.MessageReactionAdd, async (reaction, user) => {
+    try {
+      if (user.bot) return;
+      // Votes on the starter message are 👍/👎; only the two closing emoji act here.
+      if (reaction.emoji.name !== ACCEPT_EMOJI && reaction.emoji.name !== DECLINE_EMOJI) return;
+
+      const channel = reaction.message.channel;
+      if (!channel?.isThread?.()) return;
+      const guild = reaction.message.guild;
+      if (!guild) return;
+
+      // Only threads /suggest recorded are suggestions, so unrelated threads are left alone.
+      const suggestion = getSuggestion(guild.id, channel.id);
+      if (!suggestion) return;
+      if (suggestion.status && suggestion.status !== 'open') return;
+
+      const member = await guild.members.fetch(user.id).catch(() => null);
+      if (!isStaff(member)) return;
+
+      if (reaction.emoji.name === ACCEPT_EMOJI) {
+        await closeThread(channel, `Accepted by ${user.username}`);
+        setSuggestionStatus(guild.id, channel.id, 'accepted', user.id);
+        await sendLog(guild, {
+          embeds: [
+            makeEmbed(
+              'success',
+              'Suggestion accepted',
+              `**Post:** ${channel.name}\n**Accepted by:** <@${user.id}>`,
+            ),
+          ],
+        });
+        return;
+      }
+
+      // Declining needs a reason, so ask for one with a modal.
+      const prompt = await channel
+        .send({
+          content: `<@${user.id}> — add the reason for declining this suggestion to close it.`,
+          components: [reasonRow(channel.id, 'x')],
+          allowedMentions: { parse: [] },
+        })
+        .catch(() => null);
+      if (prompt) {
+        await prompt.edit({ components: [reasonRow(channel.id, prompt.id)] }).catch(() => {});
+      }
+    } catch (err) {
+      console.error('Suggestion reaction handler failed:', err.message);
+    }
+  });
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    try {
+      if (interaction.isButton() && interaction.customId.startsWith(REASON_BUTTON)) {
+        if (!isStaff(interaction.member)) {
+          return interaction.reply({
+            content: 'You need a staff role to decline a suggestion.',
+            flags: MessageFlags.Ephemeral,
+          });
+        }
+
+        const [, , , threadId, promptId] = interaction.customId.split(':');
+        const modal = new ModalBuilder()
+          .setCustomId(`${REASON_MODAL}${threadId}:${promptId ?? 'x'}`)
+          .setTitle('Decline this suggestion')
+          .addComponents(
+            new ActionRowBuilder().addComponents(
+              new TextInputBuilder()
+                .setCustomId('reason')
+                .setLabel('Reason (sent to the author)')
+                .setStyle(TextInputStyle.Paragraph)
+                .setPlaceholder('Why is this suggestion not accepted?')
+                .setMaxLength(1000)
+                .setRequired(true),
+            ),
+          );
+        return interaction.showModal(modal);
+      }
+
+      if (interaction.isModalSubmit() && interaction.customId.startsWith(REASON_MODAL)) {
+        if (!isStaff(interaction.member)) {
+          return interaction.reply({
+            content: 'You need a staff role to decline a suggestion.',
+            flags: MessageFlags.Ephemeral,
+          });
+        }
+
+        const [, , , threadId, promptId] = interaction.customId.split(':');
+        await declineWithReason(interaction, threadId);
+
+        // Drop the "specify reason" prompt now that the answer is in.
+        if (promptId && promptId !== 'x') {
+          const thread = await interaction.guild.channels.fetch(threadId).catch(() => null);
+          await thread?.messages?.fetch(promptId).then((m) => m.delete()).catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.error('Suggestion button handler failed:', err.message);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({ content: 'Something went wrong.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
+    }
+  });
+}
+
+module.exports = { register, isStaff, STAFF_ROLE_IDS };

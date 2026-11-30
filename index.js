@@ -32,7 +32,8 @@ const metrics = require('./src/metrics');
 const stats = require('./src/stats');
 const weeklyreport = require('./src/weeklyreport');
 const dashboard = require('./src/dashboard');
-const { fail, isBotOwner } = require('./src/utils');
+const suggestionClose = require('./src/suggestionClose');
+const { fail, isBotOwner, makeEmbed, sendLog } = require('./src/utils');
 
 if (!config.token) {
   console.error('Missing DISCORD_TOKEN. Copy .env.example to .env and fill it in.');
@@ -49,6 +50,7 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMessageReactions,
     GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildWebhooks,
     GatewayIntentBits.GuildInvites,
@@ -58,8 +60,9 @@ const client = new Client({
     GatewayIntentBits.AutoModerationExecution,
     GatewayIntentBits.MessageContent,
   ],
-  // Partials let the bot receive edits and deletes of messages sent before it started.
-  partials: [Partials.Message, Partials.Channel],
+  // Partials let the bot receive edits and deletes of messages sent before it started, and
+  // reactions on messages it has not cached (suggestion votes survive a restart this way).
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
 });
 
 loader.init();
@@ -107,6 +110,7 @@ client.once(Events.ClientReady, async (c) => {
   stats.startScheduler();
   weeklyreport.startScheduler(c);
   dashboard.start(c);
+  suggestionClose.register(c);
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
