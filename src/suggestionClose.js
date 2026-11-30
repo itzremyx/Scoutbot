@@ -19,6 +19,8 @@ const DECLINE_EMOJI = '❌';
 const REASON_BUTTON = 'suggestion:close:reason:';
 const REASON_MODAL = 'suggestion:close:modal:';
 
+const MARK_EMOJIS = { Done: '✅', Declined: '❌' };
+
 function isStaff(member) {
   if (!member) return false;
   if (STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id))) return true;
@@ -31,6 +33,31 @@ function isStaff(member) {
 // list, shows a "Closed" badge). discord.js has no `setClosed` — archiving IS closing. We also
 // apply the forum's "Closed" tag when one exists so the post visibly says Closed, not just open.
 // Errors are surfaced instead of swallowed so a "doesn't close" failure is visible.
+// Apply a status tag to the thread, creating it on the forum when it does not exist yet.
+// Must run BEFORE locking/archiving, since a closed thread can no longer be edited.
+// The tag replaces any others so it is the thread's visible priority status.
+async function applyStatusTag(thread, tagName, tagEmoji) {
+  try {
+    const forum = thread.parent;
+    if (!forum?.availableTags) return;
+
+    let tag = forum.availableTags.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
+    if (!tag) {
+      await forum
+        .setAvailableTags([...forum.availableTags, { name: tagName, moderated: false, emoji: tagEmoji }], `Add ${tagName} status tag`)
+        .catch(() => {});
+      tag = (await forum.fetch()).availableTags.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
+      if (!tag) return;
+    }
+
+    await thread.setAppliedTags([tag.id], `${tagName} status tag`).catch((err) => {
+      console.error('Thread tag failed:', err.message);
+    });
+  } catch (err) {
+    console.error('applyStatusTag failed:', err.message);
+  }
+}
+
 async function closeThread(thread, reason, summary) {
   // The confirmation must be posted BEFORE archiving: an archived thread no longer accepts messages.
   if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
@@ -101,6 +128,7 @@ async function declineWithReason(interaction, threadId) {
   const reason = interaction.fields.getTextInputValue('reason').trim();
   const suggestion = getSuggestion(interaction.guild.id, threadId);
 
+  await applyStatusTag(thread, 'Declined', MARK_EMOJIS.Declined);
   await closeThread(
     thread,
     `Declined by ${interaction.user.username}: ${reason}`,
@@ -177,6 +205,7 @@ function register(client) {
       const suggestion = getSuggestion(guild.id, channel.id);
 
       if (reaction.emoji.name === ACCEPT_EMOJI) {
+        await applyStatusTag(channel, 'Done', MARK_EMOJIS.Done);
         await closeThread(
           channel,
           `Accepted by ${user.username}`,

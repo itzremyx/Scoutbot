@@ -3,7 +3,6 @@ const {
   ChannelType,
   MessageFlags,
   ModalBuilder,
-  PermissionFlagsBits,
   SlashCommandBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -11,6 +10,13 @@ const {
 const { closeThread } = require('../suggestionClose');
 const { getSuggestion, setSuggestionStatus } = require('../suggestions');
 const { makeEmbed, sendLog } = require('../utils');
+
+// Role IDs allowed to use /mark (replace with your own)
+const MARK_ROLE_IDS = ['1568020506123173960', '1568020415903834132', '1568034634116243456'];
+
+function hasMarkRole(member) {
+  return member.roles.cache.some((r) => MARK_ROLE_IDS.includes(r.id));
+}
 
 // Priority tags /mark can apply on a forum thread. Done and Declined also close the thread.
 const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review', 'Declined'];
@@ -40,7 +46,6 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('mark')
     .setDescription('Set a priority tag on this thread (staff)')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
     .addStringOption((option) =>
       option
         .setName('tag')
@@ -50,6 +55,9 @@ module.exports = {
     ),
 
   async execute(interaction) {
+    if (!hasMarkRole(interaction.member)) {
+      return interaction.reply({ content: 'You need a staff role to use /mark.', flags: MessageFlags.Ephemeral });
+    }
     if (!interaction.guild || !interaction.channel) {
       return interaction.reply({ content: 'Use /mark inside a server thread.', flags: MessageFlags.Ephemeral });
     }
