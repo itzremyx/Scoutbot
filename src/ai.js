@@ -248,7 +248,6 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   // Circuit breaker: if the primary has failed FAILURE_THRESHOLD times in a row,
   // skip it and go straight to the fallback until the cooldown expires.
   let fallbackUsed = !fallbackName || fallbackName === activeModelName;
-  const startedWithFallback = fallbackUsed; // true if we never even tried the primary
   if (budget.isBreakerOpen() && !fallbackUsed) {
     fallbackUsed = true;
     activeModelName = fallbackName;
@@ -280,7 +279,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       }
       if (!result.response.ok && !fallbackUsed && canSwitch(result.response.status)) {
         useFallback(`HTTP ${result.response.status}`);
-        budget.recordFailure(); lastFailureRecorded = true;
+        if (!lastFailureRecorded) { budget.recordFailure(); lastFailureRecorded = true; }
         return await ask(activeModelName, withTools, toolChoice);
       }
       // Some proxy routes return HTTP 200 while silently executing a different model.
@@ -299,8 +298,13 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       }
       return result;
     } catch (err) {
+      // The primary itself threw (network, timeout): count it before giving up or switching.
+      if (!fallbackUsed && !lastFailureRecorded) {
+        budget.recordFailure();
+        lastFailureRecorded = true;
+      }
       if (fallbackUsed) throw err;
-      useFallback(err.message); budget.recordFailure(); lastFailureRecorded = true;
+      useFallback(err.message);
       try {
         return await ask(activeModelName, withTools, toolChoice);
       } catch (err2) {
@@ -324,18 +328,15 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       : null;
     let { response, data, payload } = await askOnce(useTools, toolChoice);
 
-    // Circuit breaker: record success/failure based on which model answered.
-    if (!startedWithFallback && !fallbackUsed) {
-      // Primary model answered (response.ok is checked below).
-      budget.recordSuccess();
-    } else if (!startedWithFallback && !lastFailureRecorded && fallbackUsed) {
-      // We switched to fallback during this request → primary failed.
-      budget.recordFailure();
-      lastFailureRecorded = true;
-    }
-
     if (!response.ok) {
       const reason = data.error?.message ?? data.base_resp?.status_msg ?? response.statusText;
+      // Circuit breaker: count a failure the primary could not be rescued from
+      // (no fallback configured, or the fallback failed too). 401/403 are config errors,
+      // not outages, and already alert the owner through health.notify below.
+      if (!lastFailureRecorded && canSwitch(response.status)) {
+        budget.recordFailure();
+        lastFailureRecorded = true;
+      }
       // A rejected key is a configuration problem the owner must know about right away.
       if (response.status === 401 || response.status === 403) {
         require('./health').notify(
@@ -346,6 +347,9 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       }
       throw new Error(`AI request failed (${response.status}): ${reason}`);
     }
+
+    // The primary answered: close the breaker (this is also how it recovers from half-open).
+    if (!fallbackUsed) budget.recordSuccess();
 
     // Count tokens from the API's usage report. If it is missing, estimate about 4 characters per token.
     const replyLength = data.choices?.[0]?.message?.content?.length ?? 0;

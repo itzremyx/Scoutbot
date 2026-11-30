@@ -200,7 +200,10 @@ function recordFailure() {
   const b = breakerState();
   b.failures += 1;
   b.lastFailureAt = Date.now();
-  if (b.failures >= FAILURE_THRESHOLD && !b.open) {
+  if (b.open) {
+    // Half-open probe failed: re-arm the cooldown so the next request goes to the fallback again.
+    b.openedAt = Date.now();
+  } else if (b.failures >= FAILURE_THRESHOLD) {
     b.open = true;
     b.openedAt = Date.now();
     console.warn(`[breaker] Primary model failed ${b.failures} times — circuit OPEN, using fallback only`);
