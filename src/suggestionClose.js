@@ -62,14 +62,6 @@ async function closeThread(thread, reason, summary) {
   // The confirmation must be posted BEFORE archiving: an archived thread no longer accepts messages.
   if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
 
-  // Apply the forum "Closed" tag BEFORE archiving; an archived thread can no longer be edited.
-  if (thread.parent?.availableTags) {
-    const closedTag = thread.parent.availableTags.find((tag) => tag.name.toLowerCase() === 'closed');
-    if (closedTag) {
-      await thread.setAppliedTags([closedTag.id]).catch((err) => console.error('Thread tag failed:', err.message));
-    }
-  }
-
   let lockedOk = false;
   let archivedOk = false;
   try {
@@ -303,4 +295,4 @@ function register(client) {
   });
 }
 
-module.exports = { register, isStaff, STAFF_ROLE_IDS, closeThread };
+module.exports = { register, isStaff, STAFF_ROLE_IDS, closeThread, applyStatusTag };

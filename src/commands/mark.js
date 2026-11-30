@@ -7,11 +7,11 @@ const {
   TextInputBuilder,
   TextInputStyle,
 } = require('discord.js');
-const { closeThread } = require('../suggestionClose');
+const { closeThread, applyStatusTag } = require('../suggestionClose');
 const { getSuggestion, setSuggestionStatus } = require('../suggestions');
 const { makeEmbed, sendLog } = require('../utils');
 
-// Role IDs allowed to use /mark (replace with your own)
+// /mark is allowed for these staff roles only
 const MARK_ROLE_IDS = ['1568020506123173960', '1568020415903834132', '1568034634116243456'];
 
 function hasMarkRole(member) {
@@ -78,6 +78,7 @@ module.exports = {
 
     // Done closes the thread exactly like the ✅ reaction.
     if (tag === 'Done') {
+      await applyStatusTag(channel, 'Done', MARK_EMOJIS.Done);
       await closeThread(
         channel,
         `Accepted via /mark by ${interaction.user.username}`,
