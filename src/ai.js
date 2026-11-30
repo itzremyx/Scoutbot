@@ -43,8 +43,8 @@ function systemPrompt(botName, speaker, userId, guildId) {
     config.supportUserId
       ? '- If you cannot help, say so in one sentence and then ping the support owner: <@' + config.supportUserId + '>'
       : '- If you cannot help, say so in one sentence and stop (no support contact is configured).',
-    'Language: reply in English by default. If the user writes in another language, reply in that same language, so they can read it. Match their script and register; do not switch back to English mid-answer.',
-    'A non-English message arrives with an English translation prepended on a line starting with "English:". That line is only there so you understand the message. Answer in the language the user actually wrote in, and do not repeat or re-translate it.',
+    'Language: always reply in English, regardless of the language the user writes in. Do not mirror the user\'s language.',
+    'A non-English message arrives with an English translation prepended on a line starting with "English:". That line is only there so you understand the message. Answer in English and do not repeat or re-translate it.',
     'Messages from users are prefixed with the speaker\'s name, like "Name: message". Never add that prefix to your own replies.',
     'Keep answers focused and under 1500 characters unless asked for more detail.',
     'If you are not sure of an answer or do not know it, say so plainly instead of guessing. Never invent facts about the user, the server or the outside world.',

@@ -22,13 +22,26 @@ function isStaff(member) {
   return Boolean(member && STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id)));
 }
 
-// Locking stops new messages; closing (forum threads) + archiving removes the post from the
-// open list. A confirmation is posted first so the thread history shows why it was closed.
+// Closing a thread means locking it (no new messages) and archiving it (removed from the open
+// list, shows a "Closed" badge). discord.js has no `setClosed` — archiving IS closing. We also
+// apply the forum's "Closed" tag when one exists so the post visibly says Closed, not just open.
+// Errors are surfaced instead of swallowed so a "doesn't close" failure is visible.
 async function closeThread(thread, reason, summary) {
   if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
   await thread.setLocked(true, reason).catch((err) => console.error('Thread lock failed:', err.message));
-  await thread.setClosed(true, reason).catch((err) => console.error('Thread close failed:', err.message));
   await thread.setArchived(true, reason).catch((err) => console.error('Thread archive failed:', err.message));
+
+  // Apply the forum "Closed" tag if available (only forum threads have tags).
+  if (thread.parent && thread.parent.isTextBased && thread.parent.availableTags) {
+    const closedTag = thread.parent.availableTags.find((tag) => tag.name.toLowerCase() === 'closed');
+    if (closedTag) {
+      try {
+        await thread.setAppliedTags([closedTag.id]).catch((err) => console.error('Thread tag failed:', err.message));
+      } catch (err) {
+        console.error('Thread tag failed:', err.message);
+      }
+    }
+  }
 }
 
 // The reason pop-up is opened from a button the bot posts in the thread, because a reaction
