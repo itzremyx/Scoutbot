@@ -4,13 +4,19 @@ const { makeEmbed } = require('./utils');
 
 // Tags /mark can apply on the suggestion forum; created automatically if missing.
 const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review'];
+const MARK_EMOJIS = {
+  Done: '✅',
+  'In Progress': '🔄',
+  Approved: '⭐',
+  'Waiting for Review': '⏳',
+};
 
 async function ensureMarkTags(forum) {
   const existing = new Map(forum.availableTags.map((t) => [t.name.toLowerCase(), t]));
   const tags = [...existing.values()];
   for (const name of MARK_TAGS) {
     if (!existing.has(name.toLowerCase())) {
-      tags.push({ name, moderated: false, emoji: null });
+      tags.push({ name, moderated: false, emoji: MARK_EMOJIS[name] });
     }
   }
   await forum.setAvailableTags(tags, 'Add /mark priority tags').catch(() => {});

@@ -3,6 +3,12 @@ const { ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } = 
 // Priority tags staff can apply to a forum thread with /mark. The chosen tag replaces the others
 // so it is the visible priority status of the post.
 const MARK_TAGS = ['Done', 'In Progress', 'Approved', 'Waiting for Review'];
+const MARK_EMOJIS = {
+  Done: '✅',
+  'In Progress': '🔄',
+  Approved: '⭐',
+  'Waiting for Review': '⏳',
+};
 
 // Make sure the four priority tags exist on the forum, adding the missing ones to the tag list.
 async function ensureMarkTags(forum) {
@@ -10,7 +16,7 @@ async function ensureMarkTags(forum) {
   const tags = [...existing.values()];
   for (const name of MARK_TAGS) {
     if (!existing.has(name.toLowerCase())) {
-      tags.push({ name, moderated: false, emoji: null });
+      tags.push({ name, moderated: false, emoji: MARK_EMOJIS[name] });
     }
   }
   await forum.setAvailableTags(tags, 'Add /mark priority tags').catch(() => {});
