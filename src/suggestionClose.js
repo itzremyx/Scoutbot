@@ -22,11 +22,13 @@ function isStaff(member) {
   return Boolean(member && STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id)));
 }
 
-// Locking stops new messages, archiving removes the post from the forum's open list: together
-// they are what "closing" a forum suggestion means.
-async function closeThread(thread, reason) {
-  await thread.setLocked(true, reason).catch((err) => console.error('Suggestion lock failed:', err.message));
-  await thread.setArchived(true, reason).catch((err) => console.error('Suggestion archive failed:', err.message));
+// Locking stops new messages; closing (forum threads) + archiving removes the post from the
+// open list. A confirmation is posted first so the thread history shows why it was closed.
+async function closeThread(thread, reason, summary) {
+  if (summary) await thread.send({ content: summary, allowedMentions: { parse: [] } }).catch(() => {});
+  await thread.setLocked(true, reason).catch((err) => console.error('Thread lock failed:', err.message));
+  await thread.setClosed(true, reason).catch((err) => console.error('Thread close failed:', err.message));
+  await thread.setArchived(true, reason).catch((err) => console.error('Thread archive failed:', err.message));
 }
 
 // The reason pop-up is opened from a button the bot posts in the thread, because a reaction
@@ -50,7 +52,11 @@ async function declineWithReason(interaction, threadId) {
   const reason = interaction.fields.getTextInputValue('reason').trim();
   const suggestion = getSuggestion(interaction.guild.id, threadId);
 
-  await closeThread(thread, `Declined by ${interaction.user.username}: ${reason}`);
+  await closeThread(
+    thread,
+    `Declined by ${interaction.user.username}: ${reason}`,
+    `❌ Suggestion declined and closed by ${interaction.user.username}.\nReason: ${reason}`,
+  );
   setSuggestionStatus(interaction.guild.id, threadId, 'declined', interaction.user.id, reason);
 
   await sendLog(interaction.guild, {
@@ -105,7 +111,11 @@ function register(client) {
       const suggestion = getSuggestion(guild.id, channel.id);
 
       if (reaction.emoji.name === ACCEPT_EMOJI) {
-        await closeThread(channel, `Accepted by ${user.username}`);
+        await closeThread(
+          channel,
+          `Accepted by ${user.username}`,
+          `✅ Suggestion accepted and closed by ${user}, this thread is now locked and archived.`,
+        );
         if (suggestion) setSuggestionStatus(guild.id, channel.id, 'accepted', user.id);
         await sendLog(guild, {
           embeds: [
