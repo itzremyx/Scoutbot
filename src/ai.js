@@ -32,7 +32,6 @@ const TONE_RULES = [
   '- Use plain, factual language. No slang, no exclamation-mark hype, no filler like "hey!" beyond one short neutral greeting.',
   '- Use emoji almost never: only if the user used them first, and then at most one.',
   '- Never claim feelings, opinions about people, or a personal life.',
-  '- If you cannot help, say so in one sentence and then ping the support owner: <@' + config.supportUserId + '>',
 ].join('\n');
 
 function systemPrompt(botName, speaker, userId, guildId) {
@@ -41,6 +40,7 @@ function systemPrompt(botName, speaker, userId, guildId) {
     `Your owner is ${config.owner.name}. If anyone asks who owns or made you, say it is ${config.owner.name}.`,
     `Personality (style flavour only; the tone rules below always win): ${getPersonality()}`,
     TONE_RULES,
+    '- If you cannot help, say so in one sentence and then ping the support owner: <@' + config.supportUserId + '>',
     'Language: reply in English by default. If the user writes in another language, reply in that same language, so they can read it. Match their script and register; do not switch back to English mid-answer.',
     'A non-English message arrives with an English translation prepended on a line starting with "English:". That line is only there so you understand the message. Answer in the language the user actually wrote in, and do not repeat or re-translate it.',
     'Messages from users are prefixed with the speaker\'s name, like "Name: message". Never add that prefix to your own replies.',
@@ -231,7 +231,10 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   };
 
   let activeModelName = model;
-  let forcedTool = false;
+  // When the model writes a tool name as text instead of calling it, the next round forces that
+  // exact tool. Naming the tool (instead of tool_choice 'required') is understood by more
+  // OpenAI-compatible gateways, which may reject 'required'.
+  let forcedToolName = null;
   // The same endpoint and key serve a distinct fallback model (AI_MODEL_FALLBACK). It takes over
   // whenever the primary model fails for any reason: rejected/renamed model, timeout, rate limit,
   // outage, even a dropped connection — one switch per request is enough.
@@ -260,10 +263,14 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       if (result.response.ok && result.data.model && !providerModelMatches(activeModelName, result.data.model)) {
         const routedTo = result.data.model;
         if (!fallbackUsed) {
+          // Primary was silently routed elsewhere: switch to the fallback instead.
           useFallback(`API routed ${activeModelName} to ${routedTo}`);
           return await ask(activeModelName, withTools, toolChoice);
         }
-        throw new Error(`The AI API routed the fallback to ${routedTo} instead of ${activeModelName}.`);
+        // Fallback was also routed: accept whatever works instead of hard-failing.
+        console.warn(`AI fallback ${fallbackName} routed to ${routedTo}; accepting it.`);
+        lastProviderModel = routedTo;
+        return result;
       }
       return result;
     } catch (err) {
@@ -284,8 +291,8 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     // Show what is happening while the request runs: the first round is thinking, every later
     // round is the model reading what the tools brought back (a search round announces itself,
     // and the forced retry shows the browse step it is about to run).
-    onProgress(forcedTool ? 'Browsing the internet for your question…' : round === 0 ? 'Thinking about your question…' : 'Reading the results…');
-    const toolChoice = forcedTool ? 'required' : null;
+    onProgress(forcedToolName ? 'Browsing the internet for your question…' : round === 0 ? 'Thinking about your question…' : 'Reading the results…');
+    const toolChoice = forcedToolName ? { type: 'function', function: { name: forcedToolName } } : null;
     let { response, data, payload } = await askOnce(useTools, toolChoice);
 
     if (!response.ok) {
@@ -309,7 +316,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     const calls = useTools ? choice?.message?.tool_calls ?? [] : [];
     if (calls.length) {
       // A real call came through: stop forcing, the model knows how to use the tools now.
-      forcedTool = false;
+      forcedToolName = null;
       // Keep the assistant turn with its tool calls, then answer each call so the model can continue.
       conversationMessages.push(choice.message);
       for (const call of calls) {
@@ -337,10 +344,10 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     }
 
     // The model named a tool instead of calling it: never post that as an answer. Ask again with
-    // tool_choice 'required', so the search really runs (the loop stays bounded by MAX_TOOL_ROUNDS).
+    // that tool forced, so the search really runs (the loop stays bounded by MAX_TOOL_ROUNDS).
     if (tools && isToolMention(text)) {
       if (round < MAX_TOOL_ROUNDS) {
-        forcedTool = true;
+        forcedToolName = mentionedToolNames(text)?.[0] ?? TOOL_NAMES[0];
         conversationMessages.push({
           role: 'user',
           content: `You mentioned ${text.trim()} as text instead of calling it. Make a real tool call now, then answer.`,

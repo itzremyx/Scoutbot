@@ -43,7 +43,7 @@ function buildConfig() {
       apiKey: process.env.AI_API_KEY,
       baseUrl: chatBaseUrl,
       model: process.env.AI_MODEL || 'minimax-m3.1-flash',
-      fallbackModel: process.env.AI_MODEL_FALLBACK || 'minimax-m3.1-flash',
+      fallbackModel: process.env.AI_MODEL_FALLBACK || 'qwen3.8-27b',
       visionModel: process.env.AI_VISION_MODEL || 'auto',
       reasoningEffort: process.env.AI_REASONING_EFFORT ?? 'medium',
       maxTokens: 2048,

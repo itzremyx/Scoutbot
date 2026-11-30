@@ -137,6 +137,9 @@ function drawTokens(ctx, x, y, tokens) {
 
 // Grapheme-aware helpers: a name can contain emoji sequences, flags or combining accents, so we
 // never slice by UTF-16 units (that splits surrogate pairs and leaves a broken half-glyph).
+// Intl.Segmenter is available in every Node 18+ build (package.json engines requires it); the
+// Array.from fallback only runs on an older runtime, where code points stay whole but ZWJ
+// sequences and flags can be cut, so text degrades instead of throwing.
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const graphemes = (text) => (segmenter ? Array.from(segmenter.segment(String(text)), (s) => s.segment) : Array.from(String(text)));
 const firstGrapheme = (text) => graphemes(text)[0] ?? '?';
@@ -148,6 +151,9 @@ const shorten = (text, max) => {
 
 // Truncates `text` to `maxWidth` pixels using the context's current font. Measuring replaces the
 // old character-count limit, which clipped CJK names early and let wide glyphs overflow the card.
+// `format` only shapes what is measured (pass JSON.stringify when the caller renders the result
+// inside quotes, because escaping can change the width); the raw string is returned and the caller
+// applies the same formatting when drawing.
 function fitText(ctx, text, maxWidth, ellipsis = '…', format = (value) => value) {
   const value = String(text ?? '');
   if (maxWidth <= 0) return '';
@@ -328,6 +334,8 @@ async function renderLeaderboardCard({ entries, themeId }) {
     const tail = `${last ? ';' : ','}`;
     const prefix = `${i + 1}. `;
     const suffix = ` — Lv ${entry.level} · ${entry.xp} XP`;
+    // fitText measures every candidate with the ellipsis already appended, so the budget only
+    // has to cover the prefix and the suffix.
     const nameBudget = rowMaxW - ctx.measureText(prefix + '"').width - ctx.measureText(suffix + `"${tail}`).width;
     const name = fitText(ctx, entry.username, nameBudget, '…', (value) => JSON.stringify(value).slice(1, -1));
     const row = `${i + 1}. ${name} — Lv ${entry.level} · ${entry.xp} XP`;

@@ -84,7 +84,9 @@ async function renderWelcomeCard({ username, avatarUrl, themeId, memberCount, jo
   const codePrefixWidth = ctx.measureText('const member = ').width + ctx.measureText('"";').width;
   const codeName = fitText(ctx, username, CODE_MAX_W - codePrefixWidth, '…', (name) => JSON.stringify(name));
   const inviterPrefix = invitedBy ? `${invitedBy.tag} (${invitedBy.count})` : '';
-  const inviterName = invitedBy ? fitText(ctx, inviterPrefix, 300, '…', (name) => JSON.stringify(name)) : null;
+  // The inviter line uses its own, longer prefix ("const invitedBy = "), so measure that one.
+  const inviterPrefixWidth = ctx.measureText('const invitedBy = ').width + ctx.measureText('"";').width;
+  const inviterName = invitedBy ? fitText(ctx, inviterPrefix, CODE_MAX_W - inviterPrefixWidth, '…', (name) => JSON.stringify(name)) : null;
 
   const inviterValue = invitedBy
     ? [JSON.stringify(inviterName), SYNTAX.string]

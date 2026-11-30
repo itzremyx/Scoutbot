@@ -57,6 +57,7 @@ function migrate() {
     delete settings.personality;
     settings.personalityClearedV2 = true;
     changed = true;
+    console.warn('[migrate] A custom AI personality was cleared: the default professional assistant now applies and the tone rules win over any stored personality. Use /personality set to restore a custom one.');
   }
 
   if (changed) store.save();
