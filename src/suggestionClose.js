@@ -97,17 +97,16 @@ function register(client) {
       const guild = reaction.message.guild;
       if (!guild) return;
 
-      // Only threads /suggest recorded are suggestions, so unrelated threads are left alone.
-      const suggestion = getSuggestion(guild.id, channel.id);
-      if (!suggestion) return;
-      if (suggestion.status && suggestion.status !== 'open') return;
-
       const member = await guild.members.fetch(user.id).catch(() => null);
       if (!isStaff(member)) return;
 
+      // Any thread can be closed by staff with a reaction; /suggest threads are also tracked
+      // in the suggestion store, others are simply locked + archived.
+      const suggestion = getSuggestion(guild.id, channel.id);
+
       if (reaction.emoji.name === ACCEPT_EMOJI) {
         await closeThread(channel, `Accepted by ${user.username}`);
-        setSuggestionStatus(guild.id, channel.id, 'accepted', user.id);
+        if (suggestion) setSuggestionStatus(guild.id, channel.id, 'accepted', user.id);
         await sendLog(guild, {
           embeds: [
             makeEmbed(
