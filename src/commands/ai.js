@@ -5,7 +5,7 @@ const config = require('../config');
 const store = require('../storage');
 const { fail } = require('../utils');
 
-const MODELS_URL = config.ai.siteUrl + '/v1/models';
+const MODELS_URL = config.ai.baseUrl + '/models';
 
 function perUserMessageLimit() {
   const saved = store.data.settings.aiMessageLimit;
