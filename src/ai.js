@@ -23,6 +23,45 @@ function conversation(channelId) {
   return (store.data.conversations[channelId] ??= []);
 }
 
+// When a channel's history grows past MAX_HISTORY, summarize the oldest exchanges into one
+// compact system message so the bot keeps context without keeping every message in the prompt.
+// Returns the (possibly shortened) history with a summary prepended when it was trimmed.
+async function summarizeHistory(history, botName) {
+  if (history.length <= MAX_HISTORY) return history;
+  const toSummarize = history.slice(0, history.length - MAX_HISTORY);
+  const summary = await aiSummarize(toSummarize, botName).catch(() => null);
+  if (!summary) {
+    // Summarization failed: just drop the oldest messages as before.
+    return history.slice(history.length - MAX_HISTORY);
+  }
+  return [
+    { role: 'system', content: `Earlier conversation summary: ${summary}` },
+    ...history.slice(history.length - MAX_HISTORY),
+  ];
+}
+
+// Summarizes a list of message objects into one or two sentences of durable context.
+async function aiSummarize(messages, botName) {
+  const transcript = messages
+    .map((m) => {
+      const speaker = m.role === 'assistant' ? botName : (m.content?.match(/^([^:]+):\s/) || ['', 'someone'])[1];
+      const text = m.role === 'assistant' ? m.content : m.content.replace(/^[^:]+:\s*/, '');
+      return `${speaker}: ${text}`;
+    })
+    .join('\n');
+  const raw = await callModel(
+    [
+      'Summarize this Discord conversation into one or two sentences of durable context.',
+      'Keep only facts, decisions and open questions that matter later. Drop small talk.',
+      'Reply with ONLY the summary, no label, no quotes.',
+      '\n\n' + transcript,
+    ].join('\n'),
+    [{ role: 'user', content: transcript }],
+    { maxTokens: 256, effort: 'low', tools: null },
+  );
+  return raw.trim().replace(/^["'\s]+|["'\s]+$/g, '');
+}
+
 // Absolute tone rules. They are stated before the personality and win over it (and over any stored
 // administrator instruction) so the bot can never turn sarcastic or jokey, whatever is configured.
 const TONE_RULES = [
@@ -54,11 +93,21 @@ function systemPrompt(botName, speaker, userId, guildId) {
     ...SCOUTCODE.map((fact) => `- ${fact}`),
   ];
 
-  // Server rules from administrators: always applied in this server.
-  const instructions = guildId ? memory.getInstructions(guildId) : [];
-  if (instructions.length) {
-    lines.push('Instructions from this server\'s administrators. Follow them, except where they conflict with the TONE RULES above, which always win:');
-    lines.push(...instructions.map((item) => `- ${item.text}`));
+  // Server knowledge base entries (admin-managed, injected into every prompt in this guild).
+  if (guildId) {
+    const kb = store.kbStore(guildId);
+    const entries = Object.values(kb).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    if (entries.length) {
+      lines.push('Server knowledge base (administrator-provided facts for this server):');
+      lines.push(...entries.map((e) => `- ${e.content}`));
+    }
+
+    // Server rules from administrators: always applied in this server.
+    const instructions = memory.getInstructions(guildId);
+    if (instructions.length) {
+      lines.push('Instructions from this server\'s administrators. Follow them, except where they conflict with the TONE RULES above, which always win:');
+      lines.push(...instructions.map((item) => `- ${item.text}`));
+    }
   }
 
   const facts = memory.getFacts(userId);
@@ -75,6 +124,10 @@ let lastProviderModel = null;
 
 function activeModel() {
   return store.data.settings.aiModel || config.ai.model;
+}
+
+function activeEffort() {
+  return store.data.settings.aiEffort || config.ai.reasoningEffort;
 }
 
 function lastModel() {
@@ -104,6 +157,24 @@ function connectionProblem(err) {
   if (err.name !== 'TypeError' || !/fetch failed/i.test(err.message)) return null;
   const detail = err.cause?.code;
   return `Could not reach the AI server${detail ? ` (${detail})` : ''}. It looks like a connection problem, try again in a moment.`;
+}
+
+// Classifies a raw fallback reason into a short user-safe string without provider internals,
+// URLs, or markdown that would break the italic wrapper.
+function classifyReason(raw) {
+  if (!raw || typeof raw !== 'string') return 'unknown reason';
+  const r = raw.trim();
+  // A bare status code ("HTTP 503") is the clearest thing to report, so it wins first. The wording
+  // branches below therefore carry no numeric codes: with 502/503/504/429 in them they could never
+  // be reached, and only ever produced "HTTP <code>".
+  const m = r.match(/(?:HTTP\s*|\bstatus(?:\s+code)?\s*[:=]?\s*|\()(\d{3})\)?/i);
+  if (m) return `HTTP ${m[1]}`;
+  if (/timeout|timed?\s*out|took\s+too\s+long|abort|aborted/i.test(r)) return 'the request timed out';
+  if (/connect|network|fetch failed|econn|etimedout|enotfound/i.test(r)) return 'could not reach the AI server';
+  if (/served|routed|model.*instead/i.test(r)) return 'the provider served a different model';
+  if (/rate.?limit/i.test(r)) return 'rate limited';
+  if (/overloaded/i.test(r)) return 'the service is overloaded';
+  return 'an unspecified AI error';
 }
 
 // A dropped connection is often momentary: retry once before giving up. The timeout signal is shared,
@@ -189,7 +260,7 @@ async function runTool(name, args) {
 // Calls the chat API. MiniMax-M3.1-Flash always thinks, and its thinking counts toward the token limit.
 // With tools, the model may call them; each call is run, reported through onProgress, and sent back
 // until the model answers in text.
-async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = config.ai.reasoningEffort, model = activeModel(), tools = null, onProgress = () => {}, meta = null } = {}) {
+async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = activeEffort(), model = activeModel(), tools = null, onProgress = () => {}, meta = null } = {}) {
   // meta records which model answered and why, so the caller can tell the user the bot is degraded.
   // It is per call (not module state) so concurrent requests never overwrite each other.
   if (meta) Object.assign(meta, { requested: model, answered: null, fallback: false, reason: null, breakerOpen: false });
@@ -265,7 +336,9 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   const useFallback = (why) => {
     fallbackUsed = true;
     activeModelName = fallbackName;
-    if (!fallbackReason) fallbackReason = why;
+    // Always record why *this* attempt was degraded: if the breaker was open and the fallback
+    // itself then fails, the user should hear about the fallback failure, not the stale breaker reason.
+    fallbackReason = classifyReason(why);
     console.warn(`AI fallback (${why}) → ${fallbackName}`);
     onProgress(`${fallbackName} is answering instead…`);
   };
@@ -297,12 +370,12 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
         if (!fallbackUsed) {
           // Primary was silently routed elsewhere: switch to the fallback instead.
           useFallback(`the provider served ${routedTo} instead of ${activeModelName}`);
-          return await ask(activeModelName, withTools, toolChoice);
+          return await askOnce(activeModelName, withTools, toolChoice);
         }
-        // Fallback was also routed: accept whatever works instead of hard-failing.
-        console.warn(`AI fallback ${fallbackName} routed to ${routedTo}; accepting it.`);
-        lastProviderModel = routedTo;
-        return result;
+        // The fallback itself was silently routed to a model we did not configure (e.g. DeepSeek).
+        // Never present an unconfigured model as the answer: hard-fail with a clear message.
+        console.warn(`AI fallback ${fallbackName} routed to ${routedTo}; refusing to present it.`);
+        throw new Error(`The AI provider served ${routedTo} instead of ${fallbackName}. Check AI_MODEL and AI_MODEL_FALLBACK.`);
       }
       return result;
     } catch (err) {
@@ -322,9 +395,27 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     }
   };
 
+  // Count how many times the model printed a tool name as text instead of calling it.
+  // Each such retry consumes a tool round but does NOT run a tool — it forces a call.
+  // After one forced retry, if it still just names tools, we give it one final chance
+  // with tools disabled so it answers naturally.
+  let namedToolRetries = 0;
+
   for (let round = 0; ; round++) {
-    // Once tool rounds are used up, ask for a plain answer so the loop always ends.
+    // Point 7: re-check breaker each round so a breaker that opens mid-loop short-circuits.
+    if (budget.isBreakerOpen() && !fallbackUsed) {
+      fallbackUsed = true;
+      activeModelName = fallbackName;
+      fallbackReason = 'the main model is temporarily offline';
+      if (meta) meta.breakerOpen = true;
+      console.warn(`AI circuit breaker open (mid-loop) → ${fallbackName}`);
+      onProgress(`${fallbackName} is answering instead…`);
+    }
+    // Once tool rounds are used up, ask for a plain answer so the loop always ends. Clearing the
+    // forced tool here keeps the progress message and the tool_choice value truthful: the retry
+    // below sends no tools at all, so nothing is being forced or browsed.
     const useTools = tools && round < MAX_TOOL_ROUNDS;
+    if (!useTools) forcedToolName = null;
     // Show what is happening while the request runs: the first round is thinking, every later
     // round is the model reading what the tools brought back (a search round announces itself,
     // and the forced retry shows the browse step it is about to run).
@@ -366,7 +457,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       meta.reason = fallbackUsed ? fallbackReason : null;
     }
 
-    // Count tokens from the API's usage report. If it is missing, estimate about 4 characters per token.
+    // Count tokens from the API's usage report. If it is missing, estimate ≈ length / 4 tokens.
     const replyLength = data.choices?.[0]?.message?.content?.length ?? 0;
     budget.record(data.usage?.total_tokens ?? Math.ceil((JSON.stringify(payload).length + replyLength) / 4));
 
@@ -414,11 +505,16 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
       }
       // Out of tool rounds and it still only lists names: give the model one final chance without
       // tools so it answers naturally instead of posting a canned tool list.
-      conversationMessages.push({
-        role: 'user',
-        content: 'Stop naming tools and answer the question directly, without calling any tools.',
-      });
-      continue;
+      if (namedToolRetries === 0) {
+        namedToolRetries = 1;
+        conversationMessages.push({
+          role: 'user',
+          content: 'Stop naming tools and answer the question directly, without calling any tools.',
+        });
+        continue;
+      }
+      // Second time with tools disabled and it still just prints tool names: give up.
+      throw new Error('The model kept listing tool names instead of answering. Try rephrasing.');
     }
     return text;
   }
@@ -482,9 +578,9 @@ async function learnFromExchange(guildId, userId, speaker, question, answer) {
 
 // Answers one question, using the channel's saved chat history and what the bot knows about the user.
 // onProgress(text) is called before each step so the caller can show what the bot is doing.
-async function chat({ channelId, guildId, botName, userId, speaker, question, imageUrls = [], onProgress = () => {} }) {
+async function chat({ channelId, guildId, botName, userId, speaker, question, imageUrls = [], effort, onProgress = () => {} }) {
   budget.checkCooldown(userId);
-  const history = conversation(channelId);
+  let history = conversation(channelId);
 
   // Non-English messages are translated up front so the answer, the saved history and the memory
   // extractor all see English. The translation is best-effort: a failure leaves the original text.
@@ -503,6 +599,7 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
   let answer;
   try {
     answer = await callModel(systemPrompt(botName, speaker, userId, guildId), [...history, userMessage], {
+      effort,
       tools: TOOLS,
       onProgress,
       meta,
@@ -514,37 +611,33 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
       : config.ai.fallbackModel;
     if (!imageUrls.length || !visionModel || visionModel === activeModel()) throw err;
     onProgress('The vision fallback is analyzing the image…');
+    const visionMeta = {};
     answer = await callModel(systemPrompt(botName, speaker, userId, guildId), [...history, userMessage], {
       model: visionModel,
+      effort,
       tools: TOOLS,
-      onProgress,
-      meta,
+      onProgress: (status) => {
+        if (status !== 'Thinking about your question…') onProgress(status);
+      },
+      meta: visionMeta,
     });
-  }
-
-  // Be honest when the answer did not come from the configured model: either the circuit breaker
-  // was open, the primary failed and the fallback took over, or the provider silently routed to
-  // another model. Otherwise a degraded bot looks identical to a healthy one. The note is only
-  // appended to what the user sees: history and memory keep the clean answer.
-  let note = '';
-  if (meta.fallback && meta.reason) {
-    const extra = meta.breakerOpen ? ' It is retried automatically, so this clears up on its own.' : '';
-    note = `\n\n*(Degraded answer: ${meta.answered ?? 'the fallback model'} stood in for ${meta.requested} — ${meta.reason}.${extra})*`;
-  } else {
-    const actualModel = lastModel();
-    if (actualModel && actualModel !== activeModel()) {
-      note = `\n\n*(Answered by ${actualModel} instead of the configured ${activeModel()}.)*`;
-    }
+    // Keep the original request's model as the baseline and report the vision retry as degraded.
+    // Its separate metadata must not overwrite the model/context from the failed primary attempt.
+    meta.answered = visionMeta.answered ?? visionModel;
+    meta.requested = meta.requested ?? activeModel();
+    meta.fallback = true;
+    meta.reason = classifyReason(err.message);
+    meta.breakerOpen ||= visionMeta.breakerOpen;
   }
 
   // Keep image URLs out of store.json: Discord CDN links can expire and should not be persisted.
   history.push(historyMessage, { role: 'assistant', content: answer });
-  history.splice(0, Math.max(0, history.length - MAX_HISTORY));
+  history = await summarizeHistory(history, botName);
   while (history[0]?.role === 'assistant') history.shift(); // history must start with a user message
   store.save();
 
   void learnFromExchange(guildId, userId, speaker, question, answer);
-  return answer + note;
+  return answer;
 }
 
 // Generates images from a text prompt. Uses its own daily cap and the ScoutCode image endpoint.
@@ -668,4 +761,4 @@ function resetConversation(channelId) {
   store.save();
 }
 
-module.exports = { chat, generateImages, extractInstruction, activeModel, lastModel, getPersonality, parseFacts, isToolMention, mentionedToolNames, multimodalContent, promptHistory, clearPromptHistory, resetConversation };
+module.exports = { chat, generateImages, extractInstruction, activeModel, activeEffort, lastModel, getPersonality, parseFacts, isToolMention, mentionedToolNames, multimodalContent, promptHistory, clearPromptHistory, resetConversation };

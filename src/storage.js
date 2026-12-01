@@ -32,9 +32,16 @@ function guild(guildId) {
       nextWarningId: 1,
       invitations: [],
       nextInstructionId: 1,
+      kb: {},
     };
   }
   return data.guilds[guildId];
 }
 
-module.exports = { data, save, guild };
+function kbStore(guildId) {
+  const g = guild(guildId);
+  g.kb ??= {};
+  return g.kb;
+}
+
+module.exports = { data, save, guild, kbStore };

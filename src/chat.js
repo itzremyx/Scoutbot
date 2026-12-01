@@ -2,7 +2,7 @@ const { Events, PermissionFlagsBits } = require('discord.js');
 const ai = require('./ai');
 const memory = require('./memory');
 const config = require('./config');
-const { splitText, makeEmbed, fail } = require('./utils');
+const { splitText, makeEmbed, fail, answerPayload } = require('./utils');
 const snipe = require('./snipe');
 
 // Phrases that usually mean the admin wants a standing rule kept, not a one-off question.
@@ -183,12 +183,13 @@ function register(client) {
           .catch(() => resolve());
       }, 400);
     });
+    const channelId = message.channelId ?? message.channel.id;
     await message.channel.sendTyping().catch(() => {});
     // The typing indicator only lasts a few seconds; refresh it while the AI thinks.
     const typing = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
     try {
       const answer = await ai.chat({
-        channelId: message.channelId ?? message.channel.id,
+        channelId,
         guildId: message.guild?.id,
         botName: client.user.username,
         userId: message.author.id,
@@ -201,9 +202,22 @@ function register(client) {
       await queue;
       finished = true;
       const [first, ...rest] = splitText(answer);
-      if (shown) await shown.edit(first).catch(() => message.reply(first));
-      else await message.reply(first);
-      for (const part of rest) await message.channel.send(part);
+      if (shown) await shown.edit(answerPayload(first)).catch(() => message.reply(answerPayload(first)));
+      else await message.reply(answerPayload(first));
+      for (const part of rest) await message.channel.send(answerPayload(part));
+      // Keep long AI conversations out of the main channel: answer in a linked thread on public servers.
+      if (!isDM && channelId !== config.aiChannelId && message.channel?.isThreadable?.()) {
+        const created = await message.channel.threads.create({
+          name: `IA — ${(question || 'question').slice(0, 80)}`,
+          autoArchiveDuration: 60,
+          reason: 'AI answer thread',
+        }).catch(() => null);
+        if (created) {
+          const [tFirst, ...tRest] = splitText(answer);
+          await created.send(answerPayload(tFirst));
+          for (const part of tRest) await created.send(answerPayload(part));
+        }
+      }
     } catch (err) {
       clearInterval(typing);
       await shownReady;

@@ -28,6 +28,12 @@ function splitText(text, max = 1900) {
   return parts;
 }
 
+// AI answers often cite links, and Discord turns each one into a preview card that buries the text.
+// Every answer is sent with embeds suppressed so only the answer itself shows up.
+function answerPayload(content) {
+  return { content, flags: MessageFlags.SuppressEmbeds };
+}
+
 // Sends an error embed, either as a reply or by editing a deferred reply.
 function fail(interaction, message) {
   const embed = makeEmbed('error', 'Action failed', message);
@@ -102,6 +108,7 @@ module.exports = {
   makeEmbed,
   truncate,
   splitText,
+  answerPayload,
   fail,
   hasPerm,
   fetchMember,

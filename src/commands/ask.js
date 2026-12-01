@@ -1,6 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const ai = require('../ai');
-const { fail, splitText, truncate } = require('../utils');
+const { fail, splitText, truncate, answerPayload } = require('../utils');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -11,6 +11,17 @@ module.exports = {
     )
     .addAttachmentOption((option) =>
       option.setName('image').setDescription('Optional image for the bot to read').setRequired(false),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('effort')
+        .setDescription('Reasoning effort for this answer (low/medium/high)')
+        .setRequired(false)
+        .addChoices(
+          { name: 'low', value: 'low' },
+          { name: 'medium', value: 'medium' },
+          { name: 'high', value: 'high' },
+        ),
     ),
 
   async execute(interaction) {
@@ -21,6 +32,7 @@ module.exports = {
       ? [image.url]
       : [];
     if (image && !imageUrls.length) return fail(interaction, 'That attachment is not an image.');
+    const effort = interaction.options.getString('effort');
 
     try {
       const answer = await ai.chat({
@@ -31,10 +43,11 @@ module.exports = {
         speaker: interaction.user.username,
         question,
         imageUrls,
+        effort,
       });
       const [first, ...rest] = splitText(answer, 1700);
-      await interaction.editReply({ content: `**Q:** ${truncate(question, 200)}\n\n${first}` });
-      for (const part of rest) await interaction.followUp(part);
+      await interaction.editReply(answerPayload(`**Q:** ${truncate(question, 200)}\n\n${first}`));
+      for (const part of rest) await interaction.followUp(answerPayload(part));
     } catch (err) {
       await fail(interaction, err.message);
     }
