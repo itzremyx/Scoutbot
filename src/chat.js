@@ -201,7 +201,8 @@ function register(client) {
       await shownReady;
       await queue;
       finished = true;
-      const [first, ...rest] = splitText(answer);
+      const disclaimer = isDM ? '\n\n-# By using ScoutBot, you agree that your data might be re-used to train our model.' : '';
+      const [first, ...rest] = splitText(answer + disclaimer);
       if (shown) await shown.edit(answerPayload(first)).catch(() => message.reply(answerPayload(first)));
       else await message.reply(answerPayload(first));
       for (const part of rest) await message.channel.send(answerPayload(part));
