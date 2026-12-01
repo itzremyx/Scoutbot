@@ -1,9 +1,11 @@
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, ButtonBuilder, ActionRowBuilder, ButtonStyle } = require('discord.js');
 const ai = require('../ai');
 const budget = require('../budget');
 const config = require('../config');
 const store = require('../storage');
 const { fail } = require('../utils');
+
+const MODELS_URL = config.ai.siteUrl + '/v1/models';
 
 function perUserMessageLimit() {
   const saved = store.data.settings.aiMessageLimit;
@@ -67,6 +69,16 @@ module.exports = {
               { name: '100 / day', value: 100 },
             ),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('models')
+        .setDescription('List the AI models available on scoutcode.dev'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('reset')
+        .setDescription('Clear the AI conversation history in this channel (or this DM)'),
     ),
 
   async execute(interaction) {
@@ -158,6 +170,40 @@ module.exports = {
         content: `Per-user daily AI message limit set to **${requested}**. It takes effect immediately (0 = unlimited).`,
         flags: MessageFlags.Ephemeral,
       });
+    }
+
+    if (sub === 'models') {
+      let models;
+      try {
+        const res = await fetch(MODELS_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        models = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : [];
+      } catch (err) {
+        return fail(interaction, `Could not fetch models from scoutcode.dev: ${err.message}`);
+      }
+      if (!models.length) {
+        return interaction.reply({ content: 'No models returned by scoutcode.dev.', flags: MessageFlags.Ephemeral });
+      }
+      const lines = models.map((m) => {
+        const id = m.id || m.name || m;
+        const ownedBy = m.owned_by ? ` (by ${m.owned_by})` : '';
+        const active = id === ai.activeModel() ? ' — active' : '';
+        return `• **${id}**${ownedBy}${active}`;
+      }).join('\n');
+      return interaction.reply({
+        content: `Available models on scoutcode.dev:\n${lines}`,
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    if (sub === 'reset') {
+      const channelId = interaction.channelId;
+      const cleared = ai.resetConversation(channelId);
+      if (!cleared) {
+        return interaction.reply({ content: 'No conversation history to clear here.', flags: MessageFlags.Ephemeral });
+      }
+      return interaction.reply({ content: 'AI conversation history cleared for this channel.', flags: MessageFlags.Ephemeral });
     }
 
     return fail(interaction, 'Unknown subcommand.');

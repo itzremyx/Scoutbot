@@ -6,6 +6,7 @@ const { joinGiveaway } = require('./giveaways');
 const { handleAppealButton } = require('./appeals');
 const { handleHelpEnglish, handleHelpSelect } = require('./help');
 const { makeEmbed, sendLog } = require('./utils');
+const store = require('./storage');
 
 async function handleTicketSelect(interaction) {
   const type = interaction.values[0];
@@ -71,6 +72,25 @@ async function handleComponent(interaction) {
   if (id.startsWith('appeal:')) return handleAppealButton(interaction);
   if (id === 'help:select' || id.startsWith('help:select:')) return handleHelpSelect(interaction, require('./loader').allCommands());
   if (id === 'help:english') return handleHelpEnglish(interaction, require('./loader').allCommands());
+  if (id === 'ai_feedback_up' || id === 'ai_feedback_down') return handleAiFeedback(interaction);
+}
+
+// Records 👍👎 feedback on an AI answer and acknowledges the voter ephemerally.
+async function handleAiFeedback(interaction) {
+  const vote = interaction.customId === 'ai_feedback_up' ? 'up' : 'down';
+  store.data.aiFeedback = store.data.aiFeedback || [];
+  store.data.aiFeedback.push({
+    userId: interaction.user.id,
+    channelId: interaction.channelId,
+    messageId: interaction.message.id,
+    vote,
+    at: Date.now(),
+  });
+  store.save();
+  return interaction.reply({
+    content: `Merci pour votre retour : ${vote === 'up' ? '👍' : '👎'}`,
+    flags: MessageFlags.Ephemeral,
+  });
 }
 
 module.exports = { handleComponent };

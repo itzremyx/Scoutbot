@@ -1,8 +1,8 @@
-const { Events, PermissionFlagsBits } = require('discord.js');
+const { Events, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const ai = require('./ai');
 const memory = require('./memory');
 const config = require('./config');
-const { splitText, makeEmbed, fail, answerPayload } = require('./utils');
+const { splitText, makeEmbed, fail, answerPayload, feedbackPayload } = require('./utils');
 const snipe = require('./snipe');
 
 // Phrases that usually mean the admin wants a standing rule kept, not a one-off question.
@@ -203,8 +203,8 @@ function register(client) {
       finished = true;
       const disclaimer = isDM ? '\n\n-# By using ScoutBot, you agree that your data might be re-used to train our model.' : '';
       const [first, ...rest] = splitText(answer + disclaimer);
-      if (shown) await shown.edit(answerPayload(first)).catch(() => message.reply(answerPayload(first)));
-      else await message.reply(answerPayload(first));
+      if (shown) await shown.edit(feedbackPayload(first)).catch(() => message.reply(feedbackPayload(first)));
+      else await message.reply(feedbackPayload(first));
       for (const part of rest) await message.channel.send(answerPayload(part));
       // Keep long AI conversations out of the main channel: answer in a linked thread on public servers.
       if (!isDM && channelId !== config.aiChannelId && message.channel?.isThreadable?.()) {

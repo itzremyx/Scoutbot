@@ -774,8 +774,10 @@ function clearPromptHistory(userId) {
 }
 
 function resetConversation(channelId) {
+  const had = Boolean(store.data.conversations[channelId]);
   delete store.data.conversations[channelId];
   store.save();
+  return had;
 }
 
 module.exports = { chat, generateImages, extractInstruction, activeModel, activeEffort, lastModel, getPersonality, parseFacts, isToolMention, mentionedToolNames, multimodalContent, promptHistory, clearPromptHistory, resetConversation };

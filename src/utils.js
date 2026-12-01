@@ -34,6 +34,22 @@ function answerPayload(content) {
   return { content, flags: MessageFlags.SuppressEmbeds };
 }
 
+// AI answer with 👍👎 feedback buttons underneath.
+function feedbackPayload(content) {
+  const row = new ActionRowBuilder()
+    .addComponents(
+      new ButtonBuilder()
+        .setCustomId('ai_feedback_up')
+        .setLabel('👍')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId('ai_feedback_down')
+        .setLabel('👎')
+        .setStyle(ButtonStyle.Secondary),
+    );
+  return { content, flags: MessageFlags.SuppressEmbeds, components: [row] };
+}
+
 // Sends an error embed, either as a reply or by editing a deferred reply.
 function fail(interaction, message) {
   const embed = makeEmbed('error', 'Action failed', message);
@@ -109,6 +125,7 @@ module.exports = {
   truncate,
   splitText,
   answerPayload,
+  feedbackPayload,
   fail,
   hasPerm,
   fetchMember,
