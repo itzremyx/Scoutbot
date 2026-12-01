@@ -175,7 +175,9 @@ module.exports = {
     if (sub === 'models') {
       let models;
       try {
-        const res = await fetch(MODELS_URL);
+        const res = await fetch(MODELS_URL, {
+          headers: config.ai.apiKey ? { Authorization: `Bearer ${config.ai.apiKey}` } : {},
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         models = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : [];
