@@ -57,6 +57,7 @@ function buildConfig() {
       imageApiKey: process.env.AI_IMAGE_API_KEY || process.env.AI_API_KEY,
       imageDailyLimit: envNumber('AI_IMAGE_DAILY_LIMIT', 50),
       imagePerUserLimit: envNumber('AI_IMAGE_PER_USER_LIMIT', 2),
+      messagePerUserDailyLimit: envNumber('AI_MESSAGE_PER_USER_DAILY_LIMIT', 30),
       imageTimeoutMs: 120_000,
       dailyTokenLimit: envNumber('AI_DAILY_TOKEN_LIMIT', 1_000_000),
       cooldownSeconds: envNumber('AI_COOLDOWN_SECONDS', 5),

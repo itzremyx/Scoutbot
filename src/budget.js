@@ -16,11 +16,13 @@ function state() {
     imageCallsToday: 0,
     imageDailyLimit: null,
     imageUsers: {},
+    messageUsers: {},
     totalTokens: 0,
     totalCalls: 0,
     totalImageCalls: 0,
   });
   budget.imageUsers ??= {};
+  budget.messageUsers ??= {};
   budget.alerted ??= {};
   if (budget.day !== today()) {
     budget.day = today();
@@ -45,12 +47,36 @@ const perUserImageLimit = () => {
   const value = config.ai.imagePerUserLimit;
   return value === 0 ? Infinity : value;
 };
+const perUserMessageLimit = () => {
+  let value = store.data.settings.aiMessageLimit;
+  if (value === undefined || value === null) value = config.ai.messagePerUserDailyLimit;
+  return value === 0 ? Infinity : value;
+};
 const cooldownSeconds = () => state().cooldownSeconds ?? config.ai.cooldownSeconds;
 
 function assertAvailable() {
   const budget = state();
   if (budget.paused) throw new Error('The AI is paused right now. Try again later.');
   if (budget.tokensToday >= limit()) throw new Error('The AI has reached its daily limit. It resets at 00:00 UTC.');
+}
+
+function assertMessagesAvailable(userId) {
+  const budget = state();
+  if (budget.paused) throw new Error('The AI is paused right now. Try again later.');
+  const limit = perUserMessageLimit();
+  if (Number.isFinite(limit) && limit > 0) {
+    const used = Number(budget.messageUsers[String(userId)] ?? 0);
+    if (used >= limit) {
+      throw new Error(`You can send only ${limit} message(s) to the AI per day. Your limit resets at 00:00 UTC.`);
+    }
+  }
+}
+
+function recordMessage(userId) {
+  if (userId === undefined) return;
+  const budget = state();
+  budget.messageUsers[String(userId)] = Number(budget.messageUsers[String(userId)] ?? 0) + 1;
+  store.save();
 }
 
 function checkCooldown(userId) {
@@ -154,6 +180,8 @@ function status(userId) {
     imagePerUserLimit: perUserImageLimit(),
     userImageCallsToday: userId === undefined ? null : userImageCount(userId),
     userImagesLeft: userId === undefined ? null : imagesLeft(userId),
+    userMessageCallsToday: userId === undefined ? null : userMessageCount(userId),
+    userMessagesLeft: userId === undefined ? null : messagesLeft(userId),
     cooldownSeconds: cooldownSeconds(),
     tokensToday: budget.tokensToday,
     callsToday: budget.callsToday,
@@ -165,11 +193,21 @@ function status(userId) {
   };
 }
 
+function userMessageCount(userId) {
+  state();
+  return Number(state().messageUsers[String(userId)] ?? 0);
+}
+
+function messagesLeft(userId) {
+  const remainingUser = perUserMessageLimit() === Infinity ? Infinity : Math.max(0, perUserMessageLimit() - userMessageCount(userId));
+  return remainingUser;
+}
+
 function setLimit(tokens) { state().dailyLimit = tokens; store.save(); }
 function setImageLimit(images) { state().imageDailyLimit = images; store.save(); }
 function setCooldown(seconds) { state().cooldownSeconds = seconds; store.save(); }
 function setPaused(paused) { state().paused = paused; store.save(); }
-function resetToday() { const budget = state(); budget.tokensToday = 0; budget.callsToday = 0; budget.imageCallsToday = 0; budget.imageUsers = {}; store.save(); }
+function resetToday() { const budget = state(); budget.tokensToday = 0; budget.callsToday = 0; budget.imageCallsToday = 0; budget.imageUsers = {}; budget.messageUsers = {}; store.save(); }
 
 // --- Circuit Breaker ---
 // Opens when the primary model fails FAILURE_THRESHOLD times in a row.
@@ -244,12 +282,16 @@ function breakerSummary() {
 module.exports = {
   assertAvailable,
   assertImagesAvailable,
+  assertMessagesAvailable,
   canGenerateImages,
   checkCooldown,
   imagesLeft,
+  messagesLeft,
   perUserImageLimit,
+  perUserMessageLimit,
   record,
   recordImages,
+  recordMessage,
   status,
   setLimit,
   setImageLimit,

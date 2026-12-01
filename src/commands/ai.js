@@ -5,6 +5,12 @@ const config = require('../config');
 const store = require('../storage');
 const { fail } = require('../utils');
 
+function perUserMessageLimit() {
+  const saved = store.data.settings.aiMessageLimit;
+  if (saved !== undefined && saved !== null) return Number(saved);
+  return config.ai.messagePerUserDailyLimit;
+}
+
 function ownerOrManageGuild(interaction) {
   if (interaction.memberPermissions?.has('Administrator')) return true;
   return String(interaction.user.id) === String(config.owner.id);
@@ -43,6 +49,24 @@ module.exports = {
               { name: 'high', value: 'high' },
             ),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('limit')
+        .setDescription('Read or set the per-user daily AI message limit (admin only)')
+        .addIntegerOption((option) =>
+          option
+            .setName('limit')
+            .setDescription('Messages per user per day (0 = unlimited)')
+            .setRequired(false)
+            .addChoices(
+              { name: 'unlimited', value: 0 },
+              { name: '10 / day', value: 10 },
+              { name: '30 / day', value: 30 },
+              { name: '50 / day', value: 50 },
+              { name: '100 / day', value: 100 },
+            ),
+        ),
     ),
 
   async execute(interaction) {
@@ -50,7 +74,7 @@ module.exports = {
 
     if (sub === 'status') {
       const b = budget.breakerSummary();
-      const st = budget.status();
+      const st = budget.status(interaction.user.id);
       const now = Date.now();
       const breaker = {
         open: b.open,
@@ -59,6 +83,8 @@ module.exports = {
           ? Math.max(0, Math.ceil((b.openedAt + b.cooldownMs - now) / 1000)) + 's'
           : '—',
       };
+      const messagesLeft = st.userMessagesLeft ?? Infinity;
+      const messagesUsed = st.userMessageCallsToday ?? 0;
       return interaction.reply({
         embeds: [
           {
@@ -74,6 +100,7 @@ module.exports = {
               { name: 'Tokens today', value: st.tokensToday.toLocaleString('en-US'), inline: true },
               { name: 'Calls today', value: String(st.callsToday), inline: true },
               { name: 'User cooldown', value: `${st.cooldownSeconds}s`, inline: true },
+              { name: 'Your messages today', value: `${messagesUsed}${messagesLeft === Infinity ? '/∞' : '/' + messagesLeft}`, inline: true },
             ],
           },
         ],
@@ -113,6 +140,22 @@ module.exports = {
       store.save();
       return interaction.reply({
         content: `Reasoning effort overridden to **${requested.trim()}**. It takes effect on the next answer and survives restarts.`,
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    if (sub === 'limit') {
+      const requested = interaction.options.getInteger('limit');
+      if (requested === null || requested === undefined) {
+        return interaction.reply({
+          content: `Per-user daily AI message limit: **${perUserMessageLimit()}**\nSet to 0 to disable the limit.`,
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      store.data.settings.aiMessageLimit = requested;
+      store.save();
+      return interaction.reply({
+        content: `Per-user daily AI message limit set to **${requested}**. It takes effect immediately (0 = unlimited).`,
         flags: MessageFlags.Ephemeral,
       });
     }

@@ -19,7 +19,7 @@ function getPersonality() {
   return store.data.settings.personality || config.defaultPersonality;
 }
 
-function conversation(channelId) {
+function conversation(channelId) {  
   return (store.data.conversations[channelId] ??= []);
 }
 
@@ -580,6 +580,7 @@ async function learnFromExchange(guildId, userId, speaker, question, answer) {
 // onProgress(text) is called before each step so the caller can show what the bot is doing.
 async function chat({ channelId, guildId, botName, userId, speaker, question, imageUrls = [], effort, onProgress = () => {} }) {
   budget.checkCooldown(userId);
+  budget.assertMessagesAvailable(userId);
   let history = conversation(channelId);
 
   // Non-English messages are translated up front so the answer, the saved history and the memory
@@ -636,6 +637,7 @@ async function chat({ channelId, guildId, botName, userId, speaker, question, im
   while (history[0]?.role === 'assistant') history.shift(); // history must start with a user message
   store.save();
 
+  budget.recordMessage(userId);
   void learnFromExchange(guildId, userId, speaker, question, answer);
   return answer;
 }
