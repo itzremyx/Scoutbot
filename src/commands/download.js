@@ -19,6 +19,8 @@ const BANNER = path.join(__dirname, '..', '..', 'assets', 'download-banner.png')
 const GITHUB_URL = 'https://github.com/gentraxyz/scoutcode';
 const WEBSITE_URL = 'https://scoutcode.dev';
 const WINDOWS_URL = WEBSITE_URL + '/download/windows';
+const MAC_URL = WEBSITE_URL + '/download/mac';
+const LINUX_URL = WEBSITE_URL + '/download/linux';
 const FALLBACK_VERSION = '0.1.16';
 
 async function latestVersion() {
@@ -55,7 +57,8 @@ module.exports = {
     const platforms = new TextDisplayBuilder().setContent(
       '**Latest version:** `v' + version + '`\n\n' +
       'Windows · Windows 10 / 11 (x64)\n' +
-      'macOS · coming soon',
+      'macOS · Apple Silicon (M1-M5) or Intel\n' +
+      'Linux · AppImage works on almost every distro',
     );
 
     const buttons = new ActionRowBuilder().addComponents(
@@ -64,6 +67,16 @@ module.exports = {
         .setStyle(ButtonStyle.Link)
         .setEmoji('🪟')
         .setURL(WINDOWS_URL),
+      new ButtonBuilder()
+        .setLabel('Download macOS')
+        .setStyle(ButtonStyle.Link)
+        .setEmoji('🍎')
+        .setURL(MAC_URL),
+      new ButtonBuilder()
+        .setLabel('Download Linux')
+        .setStyle(ButtonStyle.Link)
+        .setEmoji('🐧')
+        .setURL(LINUX_URL),
       new ButtonBuilder()
         .setLabel('Source code')
         .setStyle(ButtonStyle.Link)
