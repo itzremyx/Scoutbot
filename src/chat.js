@@ -224,7 +224,7 @@ function register(client) {
       await shownReady;
       await queue;
       finished = true;
-      const text = `⚠️ ${err.message}`;
+      const text = `⚠️ ${err.message || err.name || 'Something went wrong.'}`.trim();
       await (shown ? shown.edit(text) : message.reply(text)).catch(() => {});
     } finally {
       clearInterval(typing);

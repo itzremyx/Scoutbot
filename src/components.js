@@ -2,6 +2,7 @@ const { MessageFlags, PermissionFlagsBits } = require('discord.js');
 const { claimTicket, closeTicket, createTicket, handleTicketFeedback, MAX_TICKETS_PER_CATEGORY, TICKET_TYPES } = require('./tickets');
 const { handleUnwarnSelect } = require('./commands/warn');
 const { handleUnbanSelect } = require('./commands/moderation');
+const { handleMarkSelect } = require('./commands/mark');
 const { joinGiveaway } = require('./giveaways');
 const { handleAppealButton } = require('./appeals');
 const { handleHelpEnglish, handleHelpSelect } = require('./help');
@@ -70,6 +71,7 @@ async function handleComponent(interaction) {
   if (id === 'unban:select') return handleUnbanSelect(interaction);
   if (id.startsWith('giveaway:join:')) return joinGiveaway(interaction);
   if (id.startsWith('appeal:')) return handleAppealButton(interaction);
+  if (id.startsWith('mark:set:')) return handleMarkSelect(interaction);
   if (id === 'help:select' || id.startsWith('help:select:')) return handleHelpSelect(interaction, require('./loader').allCommands());
   if (id === 'help:english') return handleHelpEnglish(interaction, require('./loader').allCommands());
   if (id === 'ai_feedback_up' || id === 'ai_feedback_down') return handleAiFeedback(interaction);

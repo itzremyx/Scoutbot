@@ -190,18 +190,22 @@ async function fetchWithRetry(url, init) {
 }
 
 // The model sometimes emits raw tool-call scaffolding (e.g. minimax-style
-// `]<]minimax[>[<tool_call>...<]minimax[>[</tool_call>`). Never show that to
-// the user: strip every such segment, and any orphaned opening/closing tags.
+// `]<]minimax[>][" <tool_call>...<]minimax[>][" ]`). Never show that to the user: drop each
+// block between two markers; a lone marker means the scaffold ran to the end of the reply
+// (truncated), so drop from that marker to the end of the text.
+const MINIMAX_MARKER = ']<]minimax[>]';
 function cleanModelOutput(text) {
   if (typeof text !== 'string') return text;
-  return String(text)
-    // Complete scaffold blocks: open ... close
-    .replace(/\]<\]minimax\[>\[<[\s\S]*?\]<\]minimax\[>]/g, '')
-    // Orphaned opening tags like `]<]minimax[>[<tool_call>` or `]<]minimax[>[<invoke name="x">`
-    .replace(/\]<\]minimax\[>\[<[^>\]]*>/g, '')
-    // Orphaned closing tags like `]<]minimax[>[</invoke>]`
-    .replace(/\]<\]minimax\[>\]<\/[a-z_]+>/g, '')
-    .trim();
+  let out = String(text);
+  for (;;) {
+    const first = out.indexOf(MINIMAX_MARKER);
+    if (first === -1) break;
+    const rest = out.slice(first + MINIMAX_MARKER.length);
+    const second = rest.indexOf(MINIMAX_MARKER);
+    const end = second === -1 ? out.length : first + MINIMAX_MARKER.length + second + MINIMAX_MARKER.length;
+    out = out.slice(0, first) + out.slice(end);
+  }
+  return out.trim();
 }
 
 // Tools the model can call. web_search goes through the ScoutCode server (same key as the chat).
