@@ -11,46 +11,62 @@ const CHANGELOG_URL = GITHUB_URL + '/blob/main/CHANGELOG.md';
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('scoutcode')
-    .setDescription('About ScoutCode — the open source coding harness this bot supports'),
+    .setDescription('Download ScoutCode for Windows, macOS and Linux'),
 
   async execute(interaction) {
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
-      .setTitle('ScoutCode — open source AI coding harness')
-      .setURL(GITHUB_URL)
+      .setTitle('⬇️ Download ScoutCode')
+      .setURL(DOWNLOAD_URL)
       .setDescription(
         'ScoutCode is an open source (MIT) desktop app for AI-assisted coding.\n' +
         'This bot supports ScoutCode and can answer questions about it.\n\n' +
-        '**🔗 Website:** <' + WEBSITE_URL + '>\n' +
-        '**💻 Source code:** <' + GITHUB_URL + '>\n' +
-        '**⬇️ Download:** <' + DOWNLOAD_URL + '>\n' +
-        '   • Windows: <' + DOWNLOAD_WINDOWS + '>\n' +
-        '   • macOS: <' + DOWNLOAD_MAC + '>\n' +
-        '   • Linux: <' + DOWNLOAD_LINUX + '>\n' +
-        '**📖 Changelog:** <' + CHANGELOG_URL + '>\n\n' +
-        'The repository is public — anyone can read how it was made.'
+        '**Latest version:** see the changelog below • Released regularly\n\n'
       )
       .addFields(
         {
-          name: 'About',
-          value: 'ScoutCode is the open source coding harness this bot is built around and supports.',
+          name: '🪟 Windows · Windows 10 / 11',
+          value: 'Download the `.exe` installer from the link below.\n' +
+            '<' + DOWNLOAD_WINDOWS + '>',
           inline: false,
         },
         {
-          name: 'License',
-          value: 'MIT',
+          name: '🍎 macOS · Apple Silicon (M1-M5) or Intel',
+          value: 'Download the `.dmg`, drag ScoutCode into Applications.\n' +
+            '<' + DOWNLOAD_MAC + '>',
+          inline: false,
+        },
+        {
+          name: '🐧 Linux · AppImage works on almost every distro',
+          value: '`.deb` for Debian / Ubuntu also available.\n' +
+            '<' + DOWNLOAD_LINUX + '>',
+          inline: false,
+        },
+        {
+          name: '📦 All downloads',
+          value: '<' + DOWNLOAD_URL + '>',
           inline: true,
         },
         {
-          name: 'Repository',
-          value: 'https://github.com/gentraxyz/scoutcode',
+          name: '💻 Source code',
+          value: '<' + GITHUB_URL + '>',
           inline: true,
+        },
+        {
+          name: '🌐 Website',
+          value: '<' + WEBSITE_URL + '>',
+          inline: true,
+        },
+        {
+          name: '📖 Changelog',
+          value: '<' + CHANGELOG_URL + '>',
+          inline: false,
         }
       )
       .setThumbnail('https://github.com/gentraxyz.png')
       .setFooter({ text: 'ScoutCode • MIT license by Gentra' })
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed], flags: 64 });
+    await interaction.reply({ embeds: [embed] });
   },
 };
