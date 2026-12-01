@@ -62,17 +62,17 @@ module.exports = {
 
     const buttons = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
-        .setLabel('Download Windows')
+        .setLabel('Windows')
         .setStyle(ButtonStyle.Link)
         .setEmoji('🪟')
         .setURL(WINDOWS_URL),
       new ButtonBuilder()
-        .setLabel('Download macOS')
+        .setLabel('macOS')
         .setStyle(ButtonStyle.Link)
         .setEmoji('🍎')
         .setURL(MAC_URL),
       new ButtonBuilder()
-        .setLabel('Download Linux')
+        .setLabel('Linux')
         .setStyle(ButtonStyle.Link)
         .setEmoji('🐧')
         .setURL(LINUX_URL),
