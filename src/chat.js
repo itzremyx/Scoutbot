@@ -4,6 +4,7 @@ const memory = require('./memory');
 const config = require('./config');
 const { splitText, makeEmbed, fail, answerPayload, feedbackPayload } = require('./utils');
 const snipe = require('./snipe');
+const store = require('./storage');
 
 // Phrases that usually mean the admin wants a standing rule kept, not a one-off question.
 const INSTRUCTION_HINT = /\b(remember|from now on|going forward|always|never|don'?t ever|make sure|rule|please (?:do )?(?:not )?(?:use|call|say|reply|answer|speak))\b/i;
@@ -41,6 +42,15 @@ async function questionOf(message, client) {
   if (message.guild) {
     const channelId = message.channelId ?? message.channel?.id;
     const inAiChannel = channelId === config.aiChannelId;
+
+    // Ticket channels: the AI answers the ticket opener's messages so the ticket never
+    // feels empty. Staff messages are left alone so a human can take over.
+    const ticket = store.data.guilds?.[message.guild.id]?.tickets?.[channelId];
+    if (ticket && !ticket.escalatedAt) {
+      if (message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) return null;
+      return content.trim();
+    }
+
     // No fetch needed in the AI channel: everything there is already a question.
     const replying = !inAiChannel && (await repliesToBot(message, client).catch(() => false));
     if (!inAiChannel && !message.mentions.has(client.user) && !replying) return null;
@@ -207,7 +217,10 @@ function register(client) {
       else await message.reply(feedbackPayload(first));
       for (const part of rest) await message.channel.send(answerPayload(part));
       // Keep long AI conversations out of the main channel: answer in a linked thread on public servers.
-      if (!isDM && channelId !== config.aiChannelId && message.channel?.isThreadable?.()) {
+      // Ticket channels are already dedicated: never spawn a thread inside them.
+      const settings = store.data.guilds?.[message.guild.id];
+      const inTicket = settings?.tickets?.[channelId];
+      if (!isDM && channelId !== config.aiChannelId && !inTicket && message.channel?.isThreadable?.()) {
         const created = await message.channel.threads.create({
           name: `IA — ${(question || 'question').slice(0, 80)}`,
           autoArchiveDuration: 60,

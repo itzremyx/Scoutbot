@@ -13,7 +13,7 @@ async function handleTicketSelect(interaction) {
   const type = interaction.values[0];
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const result = await createTicket(interaction.guild, interaction.user, type);
+  const result = await createTicket(interaction.guild, interaction.user, type, interaction.client);
   if (result.blocked) {
     sendLog(interaction.guild, {
       embeds: [

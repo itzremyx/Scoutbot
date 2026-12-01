@@ -39,6 +39,11 @@ function buildConfig() {
     defaultPersonality: 'A professional support assistant: polite, factual and helpful. You answer the question that was asked and nothing more.',
     // Pinged when the AI cannot help. Empty if SUPPORT_USER_ID is not set: the bot never pings
     // a stranger just because an operator forgot to configure their own support contact.
+    // The 3 main support role IDs pinged when the assistant cannot resolve a ticket.
+    supportRoleIds: (process.env.SUPPORT_ROLE_IDS || '1568020506123173960,1568020415903834132,1568034634116243456')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
     supportUserId: process.env.SUPPORT_USER_ID || '',
     ai: {
       apiKey: process.env.AI_API_KEY,

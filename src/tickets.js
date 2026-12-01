@@ -15,12 +15,39 @@ const config = require('./config');
 const store = require('./storage');
 const health = require('./health');
 const activity = require('./activity');
+const ai = require('./ai');
 const { fail, makeEmbed, sendLog } = require('./utils');
 
 const TICKET_TYPES = {
   help: { label: 'Help', emoji: '❓', description: 'Ask for help or a question' },
   partnership: { label: 'Partnership', emoji: '🤝', description: 'Propose a partnership' },
 };
+
+// Ticket priority levels. Displayed in the embed and used for escalation.
+const PRIORITIES = {
+  low: { label: 'Low', emoji: '🟢', color: 0x3ddc91 },
+  normal: { label: 'Normal', emoji: '🔵', color: 0x7c8cff },
+  high: { label: 'High', emoji: '🟠', color: 0xf5a623 },
+  urgent: { label: 'Urgent', emoji: '🔴', color: 0xef4444 },
+};
+
+// How long the assistant has before it must judge the ticket (priority, then resolution).
+const PRIORITY_AFTER_MS = 2 * 60 * 1000; // 2 minutes: enough to read the request
+const ESCALATE_AFTER_MS = 10 * 60 * 1000; // 10 minutes: then a human is pulled in
+
+// Categories the assistant cannot settle on its own: those tickets are handed to staff
+// instead of being "answered" by the AI.
+const AI_CANNOT_RESOLVE = new Set(['partnership']);
+
+// Reads the AI verdict. The model is asked for two short lines but the parsing stays tolerant:
+// anything unclear falls back to "needs a human", so a ticket is never silently dropped.
+function parseVerdict(text, fallbackPriority = 'normal') {
+  const raw = String(text || '').toUpperCase();
+  const priorityMatch = raw.match(/PRIORITY\s*[:\-]?\s*(LOW|NORMAL|HIGH|URGENT)/);
+  const priority = priorityMatch ? priorityMatch[1].toLowerCase() : fallbackPriority;
+  const resolved = /^\s*RESOLVED\b/.test(raw) || /\bRESOLVED\b/.test(raw.split('\n')[0] || '');
+  return { resolved, priority: PRIORITIES[priority] ? priority : fallbackPriority };
+}
 
 const CATEGORY_NAME = 'Tickets';
 const STAFF_PERMISSIONS = [
@@ -80,6 +107,8 @@ const MAX_TICKETS_PER_CATEGORY = 3;
 // A ticket with no message for this long is closed automatically (with a transcript).
 const INACTIVE_CLOSE_MS = 48 * 60 * 60 * 1000;
 const TICKET_CHECK_EVERY_MS = 10 * 60 * 1000;
+// Priority and escalation checks need a shorter beat than the 48-hour inactivity sweep.
+const TICKET_EVAL_EVERY_MS = 60 * 1000;
 // Guards against two close paths (button + scheduler) racing on the same channel.
 const closing = new Set();
 
@@ -114,7 +143,16 @@ function touchTicket(guildId, channelId) {
 function register(client) {
   client.on(Events.MessageCreate, (message) => {
     if (!message.guild || message.author?.bot) return;
-    touchTicket(message.guild.id, message.channelId ?? message.channel?.id);
+    const channelId = message.channelId ?? message.channel?.id;
+    touchTicket(message.guild.id, channelId);
+
+    // A staff member answering cancels the pending AI escalation: a human is already on it.
+    const ticket = store.data.guilds[message.guild.id]?.tickets?.[channelId];
+    if (!ticket || ticket.staffReplied || ticket.escalatedAt) return;
+    if (message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) {
+      ticket.staffReplied = true;
+      store.save();
+    }
   });
 }
 
@@ -141,7 +179,7 @@ async function openTickets(guild, userId, type) {
   return open;
 }
 
-async function createTicket(guild, user, type) {
+async function createTicket(guild, user, type, client) {
   if (!TICKET_TYPES[type]) {
     return {
       blocked: true,
@@ -186,16 +224,29 @@ async function createTicket(guild, user, type) {
   });
 
   const now = Date.now();
-  store.guild(guild.id).tickets[channel.id] = { userId: user.id, type, createdAt: now, lastActivity: now };
+  store.guild(guild.id).tickets[channel.id] = {
+    userId: user.id,
+    type,
+    createdAt: now,
+    lastActivity: now,
+    priority: 'normal',
+    aiEvaluated: false,
+    escalatedAt: null,
+    priorityDueAt: now + PRIORITY_AFTER_MS,
+    escalationDueAt: now + ESCALATE_AFTER_MS,
+    staffReplied: false,
+    aiMessages: 0,
+  };
   store.save();
 
   const info = TICKET_TYPES[type];
+  const prio = PRIORITIES.normal;
   activity.record(guild.id, {
     kind: 'ticket_opened',
     title: 'Ticket opened',
-    detail: `**Channel:** ${channel.name}\n**Type:** ${info.label}\n**Opened by:** <@${user.id}>`,
+    detail: `**Channel:** ${channel.name}\n**Type:** ${info.label}\n**Priority:** ${prio.label}\n**Opened by:** <@${user.id}>`,
     userId: user.id,
-    meta: { channelId: channel.id, type, channelName: channel.name },
+    meta: { channelId: channel.id, type, channelName: channel.name, priority: 'normal' },
   });
   const controls = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -215,14 +266,191 @@ async function createTicket(guild, user, type) {
     embeds: [
       makeEmbed(
         'info',
-        `${info.emoji} ${info.label} ticket`,
-        `Thanks for opening a ticket, <@${user.id}>.\nDescribe your request in as much detail as you can. A staff member will be with you soon.`,
+        `${info.emoji} ${info.label} ticket — ${prio.emoji} ${prio.label}`,
+        `Thanks for opening a ticket, <@${user.id}>.\nDescribe your request in as much detail as you can. I'll take a first look and, if I can't resolve it, I'll bring in our support team.\n\n**Priority:** ${prio.label}`,
       ),
     ],
     components: [controls],
   });
 
+  // The AI gets the first word: it introduces itself and offers help before any staff steps in.
+  // Escalation itself is handled by the ticket scheduler, so it survives a restart.
+  await sendAiIntroduction(client, channel, guild, user);
+
   return channel;
+}
+
+// Sends the AI's first message in a fresh ticket: it greets the user and offers to help,
+// so the ticket never feels empty while staff have not picked it up yet.
+async function sendAiIntroduction(client, channel, guild, user) {
+  try {
+    const ticket = store.guild(guild.id).tickets[channel.id];
+    if (!ticket) return; // closed meanwhile
+    const info = TICKET_TYPES[ticket.type];
+
+    const answer = await ai.chat({
+      channelId: channel.id,
+      guildId: guild.id,
+      botName: client.user.username,
+      userId: user.id,
+      speaker: user.username,
+      question: `A new ${info.label.toLowerCase()} ticket was just opened in this channel by <@${user.id}>. Introduce yourself as the ScoutBot support assistant, greet them and invite them to describe their issue in detail. Keep it short and friendly. Do not solve anything yet: say you will help right away and that a human will take over if needed.`,
+      imageUrls: [],
+      onProgress: () => {},
+    });
+    await channel.send({ content: `<@${user.id}>`, embeds: [makeEmbed('info', 'Support assistant', answer)] }).catch(() => {});
+    ticket.aiMessages = (ticket.aiMessages ?? 0) + 1;
+    store.save();
+  } catch (err) {
+    console.error('AI ticket introduction failed:', err.message);
+  }
+}
+
+// Asks the AI to read the conversation and judge it. Returns { resolved, priority }.
+async function aiEvaluates(client, guild, channel, ticket) {
+  const messages = await fetchAllMessages(channel);
+  const transcript = messages
+    .map((m) => `[${m.author.username}] ${(m.content || '[media/embed]').slice(0, 500)}`)
+    .join('\n')
+    .slice(-8000);
+
+  const verdict = await ai.chat({
+    channelId: channel.id,
+    guildId: guild.id,
+    botName: client.user.username,
+    userId: ticket.userId,
+    speaker: 'system',
+    question: `You are triaging a support ticket. Conversation so far:\n\n${transcript}\n\nAnswer with exactly these two lines and nothing else:\nRESOLVED if the request is fully answered by the messages above, otherwise ESCALATE\nPRIORITY: one of LOW, NORMAL, HIGH, URGENT (URGENT = blocker, payment or data loss; HIGH = feature not working; NORMAL = question or how-to; LOW = suggestion, partnership or small talk)`,
+    imageUrls: [],
+    onProgress: () => {},
+  });
+
+  return parseVerdict(verdict, ticket.priority || 'normal');
+}
+
+// Applies a new priority to a ticket. Only announced when it is not the default anymore, so a
+// normal ticket stays quiet while an urgent one is visible immediately.
+async function applyPriority(client, guild, channel, ticket, priority, { silent = false } = {}) {
+  if (!PRIORITIES[priority]) return false;
+  const previous = ticket.priority ?? 'normal';
+  if (previous === priority) return false;
+  ticket.priority = priority;
+  store.save();
+
+  if (silent) return true;
+  const info = PRIORITIES[priority];
+  await channel
+    .send({
+      embeds: [
+        makeEmbed(
+          'info',
+          `Priority set to ${info.emoji} ${info.label}`,
+          priority === 'low'
+            ? 'This ticket was rated as low priority by the assistant.'
+            : 'The assistant rated this ticket higher based on the conversation.',
+        ),
+      ],
+    })
+    .catch(() => {});
+
+  activity.record(guild.id, {
+    kind: 'ticket_priority',
+    title: 'Ticket priority changed',
+    detail: `**Channel:** ${channel.name}\n**From:** ${previous}\n**To:** ${priority}`,
+    userId: ticket.userId,
+    meta: { channelId: channel.id, from: previous, to: priority },
+  });
+  return true;
+}
+
+// Pings the main support roles configured in SUPPORT_ROLE_IDS.
+async function escalateTicket(client, guild, channel, ticket) {
+  if (ticket.escalatedAt) return;
+  ticket.escalatedAt = Date.now();
+  ticket.aiEvaluated = true;
+  store.save();
+
+  // Only ping roles that still exist, so a removed role never shows as a raw ID.
+  const roles = (config.supportRoleIds ?? []).filter((id) => guild.roles.cache.has(id));
+  const mentions = roles.length ? roles.map((id) => `<@&${id}>`).join(' ') : '';
+  await channel.send({
+    content: mentions || null,
+    embeds: [
+      makeEmbed(
+        'warn',
+        'Ticket escalated — support needed',
+        `The assistant could not resolve this ticket on its own, a human should take over.\n**User:** <@${ticket.userId}>\n**Type:** ${TICKET_TYPES[ticket.type]?.label ?? ticket.type}\n**Priority:** ${PRIORITIES[ticket.priority ?? 'normal'].emoji} ${PRIORITIES[ticket.priority ?? 'normal'].label}`,
+      ),
+    ],
+  }).catch(() => {});
+
+  activity.record(guild.id, {
+    kind: 'ticket_escalated',
+    title: 'Ticket escalated',
+    detail: `**Channel:** ${channel.name}\n**User:** <@${ticket.userId}>\n**Type:** ${TICKET_TYPES[ticket.type]?.label ?? ticket.type}`,
+    userId: ticket.userId,
+    meta: { channelId: channel.id, type: ticket.type, escalatedAt: ticket.escalatedAt },
+  });
+}
+
+// Called by the scheduler. Two phases per ticket: the assistant rates the priority a couple of
+// minutes in, then decides whether a human is needed. Timestamps live in the store so a restart
+// never loses or repeats a step.
+async function evaluateDueTickets(client) {
+  for (const [guildId, data] of Object.entries(store.data.guilds)) {
+    const tickets = data?.tickets ?? {};
+    if (!Object.keys(tickets).length) continue;
+    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+    if (!guild) continue;
+
+    for (const [channelId, ticket] of Object.entries(tickets)) {
+      if (ticket.staffReplied) continue;
+      const now = Date.now();
+
+      // Tickets created before this feature existed start their clocks now instead of
+      // escalating immediately on the first tick after a restart.
+      if (ticket.priorityDueAt === undefined) ticket.priorityDueAt = now + PRIORITY_AFTER_MS;
+      if (ticket.escalationDueAt === undefined) ticket.escalationDueAt = now + ESCALATE_AFTER_MS;
+
+      const priorityDue = !ticket.priorityRated && now >= ticket.priorityDueAt;
+      const escalationDue = !ticket.escalatedAt && now >= ticket.escalationDueAt;
+      if (!priorityDue && !escalationDue) continue;
+
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel) continue;
+
+      let verdict = null;
+      try {
+        verdict = await aiEvaluates(client, guild, channel, ticket);
+      } catch (err) {
+        console.error('AI ticket evaluation failed for ' + channelId + ':', err.message);
+      }
+
+      // Each phase runs at most once, even when the model call fails.
+      if (priorityDue) {
+        ticket.priorityRated = true;
+        ticket.priorityDueAt = null;
+        if (verdict) await applyPriority(client, guild, channel, ticket, verdict.priority).catch(() => {});
+        store.save();
+      }
+
+      // The assistant never claims to have settled a category it cannot settle.
+      const resolved = Boolean(verdict?.resolved) && !AI_CANNOT_RESOLVE.has(ticket.type);
+      if (resolved) {
+        ticket.aiEvaluated = true;
+        store.save();
+        continue;
+      }
+
+      if (escalationDue) {
+        if (verdict) await applyPriority(client, guild, channel, ticket, verdict.priority, { silent: true }).catch(() => {});
+        await escalateTicket(client, guild, channel, ticket)
+          .catch((err) => console.error('Ticket escalation failed for ' + channelId + ':', err.message));
+      } else {
+        store.save();
+      }
+    }
+  }
 }
 
 // Fetches every message in the channel, oldest first (Discord returns at most 100 per request).
@@ -450,9 +678,11 @@ async function closeInactiveTickets(client) {
 }
 
 function startScheduler(client) {
-  const tick = () => closeInactiveTickets(client).catch((err) => console.error('Ticket scheduler failed:', err.message));
-  setTimeout(tick, 60_000); // let the guild cache fill after login
-  setInterval(tick, TICKET_CHECK_EVERY_MS);
+  const closeTick = () => closeInactiveTickets(client).catch((err) => console.error('Ticket scheduler failed:', err.message));
+  const evalTick = () => evaluateDueTickets(client).catch((err) => console.error('Ticket evaluation failed:', err.message));
+  setTimeout(() => { closeTick(); evalTick(); }, 60_000); // let the guild cache fill after login
+  setInterval(closeTick, TICKET_CHECK_EVERY_MS);
+  setInterval(evalTick, TICKET_EVAL_EVERY_MS);
 }
 
 // Staff press Claim to take a ticket. Pressing it again (by the same staff member) releases it.
