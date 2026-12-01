@@ -2,7 +2,10 @@ const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
 
 const GITHUB_URL = 'https://github.com/gentraxyz/scoutcode';
 const WEBSITE_URL = 'https://scoutcode.dev';
-const DOWNLOAD_URL = WEBSITE_URL + '/download/windows';
+const DOWNLOAD_URL = WEBSITE_URL + '/download';
+const DOWNLOAD_WINDOWS = DOWNLOAD_URL + '/windows';
+const DOWNLOAD_MAC = DOWNLOAD_URL + '/mac';
+const DOWNLOAD_LINUX = DOWNLOAD_URL + '/linux';
 const CHANGELOG_URL = GITHUB_URL + '/blob/main/CHANGELOG.md';
 
 module.exports = {
@@ -20,7 +23,10 @@ module.exports = {
         'This bot supports ScoutCode and can answer questions about it.\n\n' +
         '**🔗 Website:** <' + WEBSITE_URL + '>\n' +
         '**💻 Source code:** <' + GITHUB_URL + '>\n' +
-        '**⬇️ Download (Windows):** <' + DOWNLOAD_URL + '>\n' +
+        '**⬇️ Download:** <' + DOWNLOAD_URL + '>\n' +
+        '   • Windows: <' + DOWNLOAD_WINDOWS + '>\n' +
+        '   • macOS: <' + DOWNLOAD_MAC + '>\n' +
+        '   • Linux: <' + DOWNLOAD_LINUX + '>\n' +
         '**📖 Changelog:** <' + CHANGELOG_URL + '>\n\n' +
         'The repository is public — anyone can read how it was made.'
       )
