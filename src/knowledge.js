@@ -75,6 +75,7 @@ const SCOUTCODE = [
   "remind: Set a reminder for yourself or the channel",
   "repo-refresh: Check ScoutCode and ScoutBot repositories now (bot owner only)",
   "role: Assign the auto-role given to new members (bot owner only)",
+  "scoutcode: About ScoutCode — the open source coding harness this bot supports",
   "serverinfo: Show information about this server",
   "setup: Configure ScoutBot for this server",
   "slowmode: Set the slowmode delay for a channel",

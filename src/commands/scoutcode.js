@@ -1,0 +1,32 @@
+const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+
+const GITHUB_URL = 'https://github.com/gentraxyz/scoutcode';
+const WEBSITE_URL = 'https://scoutcode.dev';
+const DOWNLOAD_URL = WEBSITE_URL + '/download/windows';
+const CHANGELOG_URL = GITHUB_URL + '/blob/main/CHANGELOG.md';
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('scoutcode')
+    .setDescription('About ScoutCode — the open source coding harness this bot supports'),
+
+  async execute(interaction) {
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle('ScoutCode — open source AI coding harness')
+      .setURL(GITHUB_URL)
+      .setDescription(
+        'ScoutCode is an open source (MIT) desktop app for AI-assisted coding.\n' +
+        'This bot supports ScoutCode and can answer questions about it.\n\n' +
+        '**Website:** <' + WEBSITE_URL + '>\n' +
+        '**Source code:** <' + GITHUB_URL + '>\n' +
+        '**Download (Windows):** <' + DOWNLOAD_URL + '>\n' +
+        '**Changelog:** <' + CHANGELOG_URL + '>\n\n' +
+        'The repository is public at https://github.com/gentraxyz/scoutcode — anyone can read how it was made.'
+      )
+      .setThumbnail('https://github.com/gentraxyz.png')
+      .setFooter({ text: 'ScoutCode • MIT license by Gentra' });
+
+    await interaction.reply({ embeds: [embed], flags: 64 });
+  },
+};
