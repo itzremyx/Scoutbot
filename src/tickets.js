@@ -16,11 +16,13 @@ const store = require('./storage');
 const health = require('./health');
 const activity = require('./activity');
 const ai = require('./ai');
+const webhook = require('./webhook');
 const { fail, makeEmbed, sendLog } = require('./utils');
 
 const TICKET_TYPES = {
   help: { label: 'Help', emoji: '❓', description: 'Ask for help or a question' },
   partnership: { label: 'Partnership', emoji: '🤝', description: 'Propose a partnership' },
+  report: { label: 'Bug report', emoji: '🐛', description: 'Report a bug or a problem' },
 };
 
 // Ticket priority levels. Displayed in the embed and used for escalation.
@@ -81,7 +83,7 @@ function buildPanel(guild) {
       makeEmbed(
         'info',
         `🎫 ${guild.name} Support`,
-        'Need help or want to talk about a partnership? Pick a category below and a private ticket will be opened for you.',
+        'Need help, want to report a bug or talk about a partnership? Pick a category below and a private ticket will be opened for you. For a detailed bug report with a tracking issue, use **/report**.',
       ),
     ],
     components: [new ActionRowBuilder().addComponents(menu)],
@@ -179,11 +181,11 @@ async function openTickets(guild, userId, type) {
   return open;
 }
 
-async function createTicket(guild, user, type, client) {
+async function createTicket(guild, user, type, client, description = null, reportCategory = null) {
   if (!TICKET_TYPES[type]) {
     return {
       blocked: true,
-      reply: 'That ticket category is no longer available. Use the latest panel and pick **Help** or **Partnership**.',
+      reply: 'That ticket category is no longer available. Use the latest panel and pick **Help**, **Bug report** or **Partnership**.',
     };
   }
 
@@ -227,6 +229,10 @@ async function createTicket(guild, user, type, client) {
   store.guild(guild.id).tickets[channel.id] = {
     userId: user.id,
     type,
+    channelName: channel.name,
+    username: user.username,
+    description: description ?? null,
+    reportCategory: reportCategory ?? null,
     createdAt: now,
     lastActivity: now,
     priority: 'normal',
@@ -272,7 +278,11 @@ async function createTicket(guild, user, type, client) {
       makeEmbed(
         'info',
         `${info.emoji} ${info.label} ticket — ${prio.emoji} ${prio.label}`,
-        `Thanks for opening a ticket, <@${user.id}>.\nDescribe your request in as much detail as you can. I'll take a first look and, if I can't resolve it, you can use the **Talk to a human** button to bring in our support team.\n\n**Priority:** ${prio.label}`,
+        `Thanks for opening a ticket, <@${user.id}>.\n${
+          description
+            ? `**Your report:**\n${description}\n\n`
+            : ''
+        }Describe your request in as much detail as you can. I'll take a first look and, if I can't resolve it, you can use the **Talk to a human** button to bring in our support team.\n\n**Priority:** ${prio.label}`,
       ),
     ],
     components: [controls],
@@ -312,8 +322,31 @@ async function sendAiIntroduction(client, channel, guild, user) {
       return;
     }
 
+    // Report tickets: the report itself (storage + optional GitHub issue) is handled by
+    // /report before the ticket opens; the assistant only greets and hands over.
+    if (ticket.type === 'report') {
+      await channel
+        .send({
+          content: `<@${user.id}>`,
+          embeds: [
+            makeEmbed(
+              'info',
+              'Support assistant',
+              `Bonjour <@${user.id}>, votre rapport a été enregistré et un membre de l'équipe va l'examiner. Merci de patienter, quelqu'un va revenir vers vous.`
+            ),
+          ],
+        })
+        .catch(() => {});
+      ticket.aiMessages = (ticket.aiMessages ?? 0) + 1;
+      store.save();
+      return;
+    }
+
+    // Help tickets: before the user describes anything, the assistant offers 2-3
+    // likely solutions based on the initial report, so the user can pick one
+    // instead of typing a long explanation.
     const answer = await ai.classify(
-      `You are the ScoutBot support assistant. A new ${info.label.toLowerCase()} ticket was just opened in this channel by <@${user.id}>. Introduce yourself, greet them and invite them to describe their issue in detail. Keep it short and friendly. Say you will help right away and that a human will take over if needed. Reply only with your greeting message, nothing else.`
+      `You are the ScoutBot support assistant. A new ${info.label.toLowerCase()} ticket was just opened in this channel by <@${user.id}>. Introduce yourself, greet them and suggest 2-3 possible solutions or things to check before they describe their issue in detail (e.g. restart, check permissions, check the status page). Keep it short and friendly. Say you will help right away and that a human will take over if needed. Reply only with your greeting message and suggestions, nothing else.`
     );
     await channel
       .send({ content: `<@${user.id}>`, embeds: [makeEmbed('info', 'Support assistant', answer)] })
@@ -466,6 +499,8 @@ async function evaluateDueTickets(client) {
     for (const [channelId, ticket] of Object.entries(tickets)) {
       // Skip tickets where a human was requested or staff already replied.
       if (ticket.humanRequested || ticket.staffReplied) continue;
+      // Report tickets are handed over to staff, so there is no priority to rate.
+      if (ticket.type === 'report') continue;
       const now = Date.now();
 
       // Tickets created before this feature existed start their clocks now instead of
@@ -635,6 +670,13 @@ async function closeTicketChannel(client, guild, channel, ticket, closedBy, reas
       ],
       files: transcriptFiles(),
     });
+
+    // Notify any external integration (GitHub/Trello/Notion...) that the ticket closed.
+    webhook.sendTicketWebhook(guild, ticket, {
+      closedBy,
+      reason,
+      transcript: transcript ? { name: transcript.name, url: transcript.path } : null,
+    }).catch(() => {});
 
     let delivered = false;
     const opener = await client.users.fetch(ticket.userId).catch(() => null);

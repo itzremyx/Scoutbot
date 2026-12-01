@@ -7,16 +7,16 @@ const {
 const { isBotOwner, makeEmbed } = require('./utils');
 
 const CATEGORIES = {
-  moderation: { label: 'Moderation', emoji: String.fromCodePoint(0x1F6E1), description: 'Kick, ban, temporary punishments, appeals, warnings and moderation history', commands: ['kick', 'ban', 'unban', 'tempban', 'timeout', 'tempmute', 'untimeout', 'punishments', 'pardon', 'appeal', 'warn', 'unwarn', 'warnings', 'automod', 'modlog', 'nick', 'raid'] },
+  moderation: { label: 'Moderation', emoji: String.fromCodePoint(0x1F6E1), description: 'Kick, ban, temporary punishments, appeals, warnings, voice moderation and moderation history', commands: ['kick', 'ban', 'unban', 'tempban', 'timeout', 'tempmute', 'untimeout', 'punishments', 'pardon', 'appeal', 'warn', 'unwarn', 'warnings', 'automod', 'modlog', 'nick', 'raid', 'voice-mod'] },
   channels: { label: 'Channels', emoji: String.fromCodePoint(0x1F4AC), description: 'Purge, slowmode, locks, broadcast, sticky messages and polls', commands: ['purge', 'purge-user-time', 'slowmode', 'lock', 'unlock', 'lockdown', 'unlockdown', 'broadcast', 'sticky', 'poll'] },
   levels: { label: 'Levels', emoji: String.fromCodePoint(0x1F4C8), description: 'XP, rank cards and leaderboard', commands: ['rank', 'leaderboard', 'xp', 'levels'] },
   giveaways: { label: 'Giveaways', emoji: String.fromCodePoint(0x1F389), description: 'Start and manage giveaways with entry requirements and rerolls', commands: ['giveaway'] },
   backups: { label: 'Backups', emoji: String.fromCodePoint(0x1F4BE), description: 'Save and restore roles and channels, with daily automatic snapshots', commands: ['backup'] },
-  logs: { label: 'Logs', emoji: String.fromCodePoint(0x1F4DC), description: 'Activity logs, setup and transcript search', commands: ['logs', 'setup', 'transcript'] },
+  logs: { label: 'Logs', emoji: String.fromCodePoint(0x1F4DC), description: 'Activity logs, setup and ticket search', commands: ['logs', 'setup', 'transcript', 'ticket-search'] },
   community: { label: 'Community', emoji: String.fromCodePoint(0x1F4A1), description: 'Saved tags, suggestions, FAQs, knowledge base and translation', commands: ['tag', 'faq', 'kb', 'suggest', 'suggestions', 'mark', 'duplicate', 'translate'] },
   ai: { label: 'AI', emoji: String.fromCodePoint(0x1F916), description: 'Ask questions, draw images, memory and personality', commands: ['ask', 'imagine', 'image-quota', 'prompt-history', 'memory', 'personality'] },
   invites: { label: 'Invites', emoji: String.fromCodePoint(0x1F465), description: 'Invite counts and leaderboard', commands: ['invites'] },
-  utility: { label: 'Utility', emoji: String.fromCodePoint(0x1F9F0), description: 'Server and user information, health, AFK and reminders', commands: ['help', 'health', 'ping', 'avatar', 'userinfo', 'serverinfo', 'afk', 'remind', 'changelog', 'download', 'link'] },
+  utility: { label: 'Utility', emoji: String.fromCodePoint(0x1F9F0), description: 'Server and user information, health, AFK, reminders and bug reports', commands: ['help', 'health', 'ping', 'avatar', 'userinfo', 'serverinfo', 'afk', 'remind', 'changelog', 'download', 'link', 'report'] },
   radio: { label: 'Radio', emoji: String.fromCodePoint(0x1F3B5), description: 'Play music in a voice channel and show the current track', commands: ['radio'] },
   owner: { label: 'Bot owner', emoji: String.fromCodePoint(0x1F451), description: 'Bot statistics, diagnostics, health checks, presence, repository checks and reload', commands: ['botstats', 'botreload', 'debug', 'doctor', 'presence', 'repo-refresh', 'role'], ownerOnly: true },
 };

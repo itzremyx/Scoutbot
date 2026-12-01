@@ -22,6 +22,7 @@ const raid = require('./src/raid');
 const afk = require('./src/afk');
 const tickets = require('./src/tickets');
 const health = require('./src/health');
+const voiceMod = require('./src/voice-mod');
 const antinuke = require('./src/antinuke');
 const alts = require('./src/alts');
 const punishments = require('./src/punishments');
@@ -111,6 +112,7 @@ client.once(Events.ClientReady, async (c) => {
   digest.startScheduler(c);
   tickets.startScheduler(c);
   punishments.startScheduler(c);
+  voiceMod.register(c);
   backups.startScheduler(c);
   appeals.startScheduler(c);
   metrics.startScheduler(c);

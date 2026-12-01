@@ -16,6 +16,8 @@ function buildConfig() {
   return {
     token: process.env.DISCORD_TOKEN,
     githubToken: process.env.GITHUB_TOKEN,
+    // Repository watched for changelogs and used as the tracker for /report issues.
+    githubRepo: process.env.GITHUB_REPO || 'itzremyx/Scoutbot',
     discordBotSecret: process.env.DISCORD_BOT_SECRET || '',
     siteUrl: (process.env.SCOUTCODE_SITE_URL || (process.env.AI_BASE_URL || 'https://scoutcode.dev/v1').replace(/\/v1\/?$/, '')).replace(/\/+$/, ''),
     owner: {
@@ -29,6 +31,10 @@ function buildConfig() {
     // heartbeat URL (e.g. healthchecks.io) pinged every 5 minutes.
     alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || '',
     healthcheckUrl: process.env.HEALTHCHECK_URL || '',
+    // External integration webhook: called when a ticket closes so an external workflow
+    // (GitHub, Trello, Notion, Zapier...) can archive the ticket.
+    ticketWebhookUrl: process.env.TICKET_WEBHOOK_URL || '',
+    ticketWebhookSecret: process.env.TICKET_WEBHOOK_SECRET || '',
     // Minimal read-only status dashboard. Disabled unless a token is set.
     // DASHBOARD_PORT wins; otherwise fall back to the panel's allocated PORT (Enzonic exports
     // SERVER_PORT as PORT), so the page is reachable through the server's public allocation.

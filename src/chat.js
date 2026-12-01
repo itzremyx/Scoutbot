@@ -46,7 +46,8 @@ async function questionOf(message, client) {
     // Ticket channels: the AI answers the ticket opener's messages so the ticket never
     // feels empty. Staff messages are left alone so a human can take over.
     const ticket = store.data.guilds?.[message.guild.id]?.tickets?.[channelId];
-    if (ticket && !ticket.escalatedAt && !ticket.humanRequested) {
+    // Report tickets are handled by staff, and an explicit human request stops the AI too.
+    if (ticket && !ticket.escalatedAt && !ticket.humanRequested && ticket.type !== 'report') {
       if (message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) return null;
       return content.trim();
     }
