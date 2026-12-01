@@ -189,6 +189,21 @@ async function fetchWithRetry(url, init) {
   }
 }
 
+// The model sometimes emits raw tool-call scaffolding (e.g. minimax-style
+// `]<]minimax[>[<tool_call>...<]minimax[>[</tool_call>`). Never show that to
+// the user: strip every such segment, and any orphaned opening/closing tags.
+function cleanModelOutput(text) {
+  if (typeof text !== 'string') return text;
+  return String(text)
+    // Complete scaffold blocks: open ... close
+    .replace(/\]<\]minimax\[>\[<[\s\S]*?\]<\]minimax\[>]/g, '')
+    // Orphaned opening tags like `]<]minimax[>[<tool_call>` or `]<]minimax[>[<invoke name="x">`
+    .replace(/\]<\]minimax\[>\[<[^>\]]*>/g, '')
+    // Orphaned closing tags like `]<]minimax[>[</invoke>]`
+    .replace(/\]<\]minimax\[>\]<\/[a-z_]+>/g, '')
+    .trim();
+}
+
 // Tools the model can call. web_search goes through the ScoutCode server (same key as the chat).
 const TOOLS = [{
   type: 'function',
@@ -484,7 +499,7 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
     }
 
     // Drop an inline <think> block if the provider puts one in the content.
-    const text = choice?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const text = cleanModelOutput(choice?.message?.content?.split('<think>').join('').split('</think>').join(''));;
     if (!text) {
       if (choice?.finish_reason === 'length') {
         throw new Error('The AI ran out of room before answering. Try a shorter question.');
