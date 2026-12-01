@@ -253,4 +253,10 @@ async function recentCommits(count = 10) {
   return list.slice(0, Math.max(1, count)).map(enrichCommit);
 }
 
-module.exports = { register, checkOnce, parseCommit, latestChangelog, commitEmbed, releaseEmbed, recentCommits };
+// Version last seen in CHANGELOG.md by the background update check (null until first check).
+function lastKnownVersion() {
+  const s = state();
+  return s.lastChangelog || null;
+}
+
+module.exports = { register, checkOnce, parseCommit, latestChangelog, commitEmbed, releaseEmbed, recentCommits, lastKnownVersion };

@@ -26,9 +26,8 @@ const FALLBACK_VERSION = '0.1.16';
 async function latestVersion() {
   try {
     const updates = require('../updates');
-    const log = await updates.latestChangelog();
-    const version = String(log?.version || '').replace(/^v/i, '').trim();
-    return version || FALLBACK_VERSION;
+    const version = updates.lastKnownVersion();
+    return version ? String(version).replace(/^v/i, '').trim() : FALLBACK_VERSION;
   } catch {
     return FALLBACK_VERSION;
   }
