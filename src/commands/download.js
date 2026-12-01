@@ -55,36 +55,36 @@ module.exports = {
 
     const platforms = new TextDisplayBuilder().setContent(
       '**Latest version:** `v' + version + '`\n\n' +
-      'Windows · Windows 10 / 11 (x64)\n' +
-      'macOS · Apple Silicon (M1-M5) or Intel\n' +
-      'Linux · AppImage works on almost every distro',
+      '<:windows:1577330257185214505> Windows · Windows 10 / 11 (x64)\n' +
+      '<:macos:1577330236066898021> macOS · Apple Silicon (M1-M5) or Intel\n' +
+      '<:linux:1577330281411776583> Linux · AppImage works on almost every distro',
     );
 
     const buttons = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setLabel('Windows')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('🪟')
+        .setEmoji('<:windows:1577330257185214505>')
         .setURL(WINDOWS_URL),
       new ButtonBuilder()
         .setLabel('macOS')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('🍎')
+        .setEmoji('<:macos:1577330236066898021>')
         .setURL(MAC_URL),
       new ButtonBuilder()
         .setLabel('Linux')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('🐧')
+        .setEmoji('<:linux:1577330281411776583>')
         .setURL(LINUX_URL),
       new ButtonBuilder()
         .setLabel('Source code')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('⭐')
+        .setEmoji('<:GitHub:1577330057024774184>')
         .setURL(GITHUB_URL),
       new ButtonBuilder()
         .setLabel('Website')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('🌐')
+        .setEmoji('<:web:1577330133168033812>')
         .setURL(WEBSITE_URL),
     );
 
