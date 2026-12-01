@@ -1,5 +1,5 @@
 const { MessageFlags, PermissionFlagsBits } = require('discord.js');
-const { claimTicket, closeTicket, createTicket, handleTicketFeedback, MAX_TICKETS_PER_CATEGORY, TICKET_TYPES } = require('./tickets');
+const { claimTicket, closeTicket, createTicket, handleTicketFeedback, MAX_TICKETS_PER_CATEGORY, requestHuman, TICKET_TYPES } = require('./tickets');
 const { handleUnwarnSelect } = require('./commands/warn');
 const { handleUnbanSelect } = require('./commands/moderation');
 const { handleMarkSelect } = require('./commands/mark');
@@ -58,6 +58,7 @@ async function handleComponent(interaction) {
 
   if (id === 'ticket:select') return handleTicketSelect(interaction);
   if (id === 'ticket:claim') return claimTicket(interaction);
+  if (id === 'ticket:human') return requestHuman(interaction);
   if (id === 'ticket:close') return closeTicket(interaction);
   if (id.startsWith('ticket:feedback:')) return handleTicketFeedback(interaction);
   if (id === 'suggestion:vote') {

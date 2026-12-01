@@ -279,14 +279,14 @@ async function runTool(name, args) {
 // Calls the chat API. MiniMax-M3.1-Flash always thinks, and its thinking counts toward the token limit.
 // With tools, the model may call them; each call is run, reported through onProgress, and sent back
 // until the model answers in text.
-async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = activeEffort(), model = activeModel(), tools = null, onProgress = () => {}, meta = null } = {}) {
+async function callModel(system, messages, { maxTokens = config.ai.maxTokens, effort = activeEffort(), model = activeModel(), tools = null, onProgress = () => {}, meta = null, skipBudget = false } = {}) {
   // meta records which model answered and why, so the caller can tell the user the bot is degraded.
   // It is per call (not module state) so concurrent requests never overwrite each other.
   if (meta) Object.assign(meta, { requested: model, answered: null, fallback: false, reason: null, breakerOpen: false });
   if (!config.ai.apiKey) {
     throw new Error('The AI is not configured. Set AI_API_KEY in the .env file.');
   }
-  budget.assertAvailable();
+  if (!skipBudget) budget.assertAvailable();
 
   const conversationMessages = [...messages];
   const ask = async (modelName, withTools, toolChoice = null) => {
@@ -539,6 +539,19 @@ async function callModel(system, messages, { maxTokens = config.ai.maxTokens, ef
   }
 }
 
+// Asks the model to answer one short question with NO personality, no TONE_RULES, no tools,
+// no budget check and no cooldown: internal tasks such as ticket introductions and triage
+// verdicts need the raw model output, not the support persona. Returns the trimmed text.
+async function classify(question, { maxTokens = 512, effort = 'low', model = activeModel() } = {}) {
+  const system = [
+    'You are a concise classifier that answers with ONLY the requested text,',
+    'no greeting, no explanation, no markdown, no tool calls.',
+  ].join(' ');
+  return callModel(system, [{ role: 'user', content: question }], {
+    maxTokens, effort, model, tools: null, skipBudget: true,
+  }).then((text) => String(text || '').trim());
+}
+
 // Turns the model's reply into fact updates: { text, replaces } where replaces is the id of an
 // outdated fact (or null). Invalid output gives an empty list.
 function parseFacts(raw) {
@@ -784,4 +797,4 @@ function resetConversation(channelId) {
   return had;
 }
 
-module.exports = { chat, generateImages, extractInstruction, activeModel, activeEffort, lastModel, getPersonality, parseFacts, isToolMention, mentionedToolNames, multimodalContent, promptHistory, clearPromptHistory, resetConversation };
+module.exports = { chat, generateImages, extractInstruction, activeModel, activeEffort, lastModel, getPersonality, parseFacts, isToolMention, mentionedToolNames, multimodalContent, promptHistory, clearPromptHistory, resetConversation, callModel, classify };

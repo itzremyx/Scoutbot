@@ -259,6 +259,11 @@ async function createTicket(guild, user, type, client) {
       .setLabel('Close ticket')
       .setEmoji('🔒')
       .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId('ticket:human')
+      .setLabel('Talk to a human')
+      .setEmoji('👤')
+      .setStyle(ButtonStyle.Secondary),
   );
 
   await channel.send({
@@ -267,7 +272,7 @@ async function createTicket(guild, user, type, client) {
       makeEmbed(
         'info',
         `${info.emoji} ${info.label} ticket — ${prio.emoji} ${prio.label}`,
-        `Thanks for opening a ticket, <@${user.id}>.\nDescribe your request in as much detail as you can. I'll take a first look and, if I can't resolve it, I'll bring in our support team.\n\n**Priority:** ${prio.label}`,
+        `Thanks for opening a ticket, <@${user.id}>.\nDescribe your request in as much detail as you can. I'll take a first look and, if I can't resolve it, you can use the **Talk to a human** button to bring in our support team.\n\n**Priority:** ${prio.label}`,
       ),
     ],
     components: [controls],
@@ -288,17 +293,31 @@ async function sendAiIntroduction(client, channel, guild, user) {
     if (!ticket) return; // closed meanwhile
     const info = TICKET_TYPES[ticket.type];
 
-    const answer = await ai.chat({
-      channelId: channel.id,
-      guildId: guild.id,
-      botName: client.user.username,
-      userId: user.id,
-      speaker: user.username,
-      question: `A new ${info.label.toLowerCase()} ticket was just opened in this channel by <@${user.id}>. Introduce yourself as the ScoutBot support assistant, greet them and invite them to describe their issue in detail. Keep it short and friendly. Do not solve anything yet: say you will help right away and that a human will take over if needed.`,
-      imageUrls: [],
-      onProgress: () => {},
-    });
-    await channel.send({ content: `<@${user.id}>`, embeds: [makeEmbed('info', 'Support assistant', answer)] }).catch(() => {});
+    // Partnership tickets: the AI does not try to resolve, it only greets and hands over.
+    if (AI_CANNOT_RESOLVE.has(ticket.type)) {
+      await channel
+        .send({
+          content: `<@${user.id}>`,
+          embeds: [
+            makeEmbed(
+              'info',
+              'Support assistant',
+              `Bonjour <@${user.id}>, un membre de l'équipe support va prendre en charge votre demande de partenariat. Merci de patienter, quelqu'un va revenir vers vous.`
+            ),
+          ],
+        })
+        .catch(() => {});
+      ticket.aiMessages = (ticket.aiMessages ?? 0) + 1;
+      store.save();
+      return;
+    }
+
+    const answer = await ai.classify(
+      `You are the ScoutBot support assistant. A new ${info.label.toLowerCase()} ticket was just opened in this channel by <@${user.id}>. Introduce yourself, greet them and invite them to describe their issue in detail. Keep it short and friendly. Say you will help right away and that a human will take over if needed. Reply only with your greeting message, nothing else.`
+    );
+    await channel
+      .send({ content: `<@${user.id}>`, embeds: [makeEmbed('info', 'Support assistant', answer)] })
+      .catch(() => {});
     ticket.aiMessages = (ticket.aiMessages ?? 0) + 1;
     store.save();
   } catch (err) {
@@ -307,6 +326,8 @@ async function sendAiIntroduction(client, channel, guild, user) {
 }
 
 // Asks the AI to read the conversation and judge it. Returns { resolved, priority }.
+// Uses a raw model call (no persona, no tools, no budget) so the verdict comes back
+// as the two requested lines instead of a support-style answer.
 async function aiEvaluates(client, guild, channel, ticket) {
   const messages = await fetchAllMessages(channel);
   const transcript = messages
@@ -314,16 +335,11 @@ async function aiEvaluates(client, guild, channel, ticket) {
     .join('\n')
     .slice(-8000);
 
-  const verdict = await ai.chat({
-    channelId: channel.id,
-    guildId: guild.id,
-    botName: client.user.username,
-    userId: ticket.userId,
-    speaker: 'system',
-    question: `You are triaging a support ticket. Conversation so far:\n\n${transcript}\n\nAnswer with exactly these two lines and nothing else:\nRESOLVED if the request is fully answered by the messages above, otherwise ESCALATE\nPRIORITY: one of LOW, NORMAL, HIGH, URGENT (URGENT = blocker, payment or data loss; HIGH = feature not working; NORMAL = question or how-to; LOW = suggestion, partnership or small talk)`,
-    imageUrls: [],
-    onProgress: () => {},
-  });
+  const verdict = await ai.callModel(
+    'You are a ticket triage assistant. Read the conversation and answer with exactly two lines and nothing else:\n1. RESOLVED or ESCALATE\n2. PRIORITY: LOW | NORMAL | HIGH | URGENT\nURGENT = blocker, payment or data loss. HIGH = feature not working. NORMAL = question or how-to. LOW = suggestion or small talk.\nDo not add any greeting, explanation or markdown.',
+    [{ role: 'user', content: `Conversation so far:\n\n${transcript}` }],
+    { maxTokens: 256, effort: 'low', tools: null, skipBudget: true }
+  );
 
   return parseVerdict(verdict, ticket.priority || 'normal');
 }
@@ -393,9 +409,53 @@ async function escalateTicket(client, guild, channel, ticket) {
   });
 }
 
-// Called by the scheduler. Two phases per ticket: the assistant rates the priority a couple of
-// minutes in, then decides whether a human is needed. Timestamps live in the store so a restart
-// never loses or repeats a step.
+// User clicks "Talk to a human": pings the support roles and marks the ticket as
+// human-requested so the AI stops replying in it.
+async function requestHuman(interaction) {
+  const { channel, guild, user } = interaction;
+  const settings = store.guild(guild.id);
+  const ticket = settings.tickets[channel.id];
+  if (!ticket) return fail(interaction, 'This channel is not an open ticket.');
+
+  // Only the ticket owner can request a human.
+  if (user.id !== ticket.userId) {
+    return fail(interaction, 'Only the ticket owner can request a human.');
+  }
+
+  if (ticket.humanRequested) {
+    return fail(interaction, 'A human has already been requested for this ticket.');
+  }
+
+  ticket.humanRequested = true;
+  ticket.escalatedAt = Date.now();
+  store.save();
+
+  const roles = (config.supportRoleIds ?? []).filter((id) => guild.roles.cache.has(id));
+  const mentions = roles.length ? roles.map((id) => `<@&${id}>`).join(' ') : '';
+
+  await interaction.reply({
+    content: mentions || 'Support team notified.',
+    embeds: [
+      makeEmbed(
+        'warn',
+        'Talk to a human requested',
+        `<@${user.id}> asked to speak with a human. The support team has been notified.\n**Type:** ${TICKET_TYPES[ticket.type]?.label ?? ticket.type}\n**Priority:** ${PRIORITIES[ticket.priority ?? 'normal'].emoji} ${PRIORITIES[ticket.priority ?? 'normal'].label}`,
+      ),
+    ],
+  });
+
+  activity.record(guild.id, {
+    kind: 'ticket_human_requested',
+    title: 'Human requested in ticket',
+    detail: `**Channel:** ${channel.name}\n**User:** <@${user.id}>\n**Type:** ${TICKET_TYPES[ticket.type]?.label ?? ticket.type}`,
+    userId: user.id,
+    meta: { channelId: channel.id, type: ticket.type, requestedAt: ticket.escalatedAt },
+  });
+}
+
+// Called by the scheduler. One phase per ticket: the assistant rates the priority a couple of
+// minutes in. Timestamps live in the store so a restart never loses or repeats a step.
+// Escalation is now manual via the "Talk to a human" button only.
 async function evaluateDueTickets(client) {
   for (const [guildId, data] of Object.entries(store.data.guilds)) {
     const tickets = data?.tickets ?? {};
@@ -404,17 +464,16 @@ async function evaluateDueTickets(client) {
     if (!guild) continue;
 
     for (const [channelId, ticket] of Object.entries(tickets)) {
-      if (ticket.staffReplied) continue;
+      // Skip tickets where a human was requested or staff already replied.
+      if (ticket.humanRequested || ticket.staffReplied) continue;
       const now = Date.now();
 
       // Tickets created before this feature existed start their clocks now instead of
       // escalating immediately on the first tick after a restart.
       if (ticket.priorityDueAt === undefined) ticket.priorityDueAt = now + PRIORITY_AFTER_MS;
-      if (ticket.escalationDueAt === undefined) ticket.escalationDueAt = now + ESCALATE_AFTER_MS;
 
       const priorityDue = !ticket.priorityRated && now >= ticket.priorityDueAt;
-      const escalationDue = !ticket.escalatedAt && now >= ticket.escalationDueAt;
-      if (!priorityDue && !escalationDue) continue;
+      if (!priorityDue) continue;
 
       const channel = await guild.channels.fetch(channelId).catch(() => null);
       if (!channel) continue;
@@ -426,27 +485,11 @@ async function evaluateDueTickets(client) {
         console.error('AI ticket evaluation failed for ' + channelId + ':', err.message);
       }
 
-      // Each phase runs at most once, even when the model call fails.
+      // The rating is kept even when the model call fails, so one ticket is never rated twice.
       if (priorityDue) {
         ticket.priorityRated = true;
         ticket.priorityDueAt = null;
         if (verdict) await applyPriority(client, guild, channel, ticket, verdict.priority).catch(() => {});
-        store.save();
-      }
-
-      // The assistant never claims to have settled a category it cannot settle.
-      const resolved = Boolean(verdict?.resolved) && !AI_CANNOT_RESOLVE.has(ticket.type);
-      if (resolved) {
-        ticket.aiEvaluated = true;
-        store.save();
-        continue;
-      }
-
-      if (escalationDue) {
-        if (verdict) await applyPriority(client, guild, channel, ticket, verdict.priority, { silent: true }).catch(() => {});
-        await escalateTicket(client, guild, channel, ticket)
-          .catch((err) => console.error('Ticket escalation failed for ' + channelId + ':', err.message));
-      } else {
         store.save();
       }
     }
@@ -779,5 +822,6 @@ module.exports = {
   register,
   startScheduler,
   claimTicket,
+  requestHuman,
   handleTicketFeedback,
 };
