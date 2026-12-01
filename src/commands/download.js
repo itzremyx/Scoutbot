@@ -23,6 +23,25 @@ const MAC_URL = WEBSITE_URL + '/download/mac';
 const LINUX_URL = WEBSITE_URL + '/download/linux';
 const FALLBACK_VERSION = '0.1.16';
 
+// Custom emoji uploaded to the main ScoutCode guild. When the command runs in a guild
+// (or DM) where those icons aren't available, fall back to plain Unicode glyphs so the
+// banner still renders identically everywhere.
+const EMOJI = {
+  windows: { custom: '<:windows:1577330257185214505>', plain: '🪟', id: '1577330257185214505' },
+  macos:   { custom: '<:macos:1577330236066898021>',   plain: '🍎',   id: '1577330236066898021' },
+  linux:   { custom: '<:linux:1577330281411776583>',   plain: '🐧',   id: '1577330281411776583' },
+  github:  { custom: '<:GitHub:1577330057024774184>',  plain: '⭐',   id: '1577330057024774184' },
+  web:     { custom: '<:web:1577330133168033812>',     plain: '🌐',   id: '1577330133168033812' },
+};
+
+// Resolves an emoji for the current interaction: custom guild emoji when available in the
+// running guild, otherwise the plain Unicode fallback. Keeps buttons and text consistent.
+function resolveEmoji(key, guild) {
+  const e = EMOJI[key];
+  if (guild && guild.emojis.cache.has(e.id)) return e.custom;
+  return e.plain;
+}
+
 async function latestVersion() {
   try {
     const updates = require('../updates');
@@ -38,9 +57,19 @@ module.exports = {
     .setName('download')
     .setDescription('Download ScoutCode — the coding harness for any model'),
 
+  EMOJI,
+  resolveEmoji,
+
   async execute(interaction) {
     const version = await latestVersion();
     const banner = new AttachmentBuilder(BANNER).setName('scoutcode-download.png');
+    const guild = interaction.guild;
+
+    const windowsEmoji = resolveEmoji('windows', guild);
+    const macosEmoji = resolveEmoji('macos', guild);
+    const linuxEmoji = resolveEmoji('linux', guild);
+    const githubEmoji = resolveEmoji('github', guild);
+    const webEmoji = resolveEmoji('web', guild);
 
     const gallery = new MediaGalleryBuilder().addItems(
       new MediaGalleryItemBuilder()
@@ -55,36 +84,36 @@ module.exports = {
 
     const platforms = new TextDisplayBuilder().setContent(
       '**Latest version:** `v' + version + '`\n\n' +
-      '<:windows:1577330257185214505> Windows · Windows 10 / 11 (x64)\n' +
-      '<:macos:1577330236066898021> macOS · Apple Silicon (M1-M5) or Intel\n' +
-      '<:linux:1577330281411776583> Linux · AppImage works on almost every distro',
+      windowsEmoji + ' Windows · Windows 10 / 11 (x64)\n' +
+      macosEmoji + ' macOS · Apple Silicon (M1-M5) or Intel\n' +
+      linuxEmoji + ' Linux · AppImage works on almost every distro',
     );
 
     const buttons = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setLabel('Windows')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('<:windows:1577330257185214505>')
+        .setEmoji(windowsEmoji)
         .setURL(WINDOWS_URL),
       new ButtonBuilder()
         .setLabel('macOS')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('<:macos:1577330236066898021>')
+        .setEmoji(macosEmoji)
         .setURL(MAC_URL),
       new ButtonBuilder()
         .setLabel('Linux')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('<:linux:1577330281411776583>')
+        .setEmoji(linuxEmoji)
         .setURL(LINUX_URL),
       new ButtonBuilder()
         .setLabel('Source code')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('<:GitHub:1577330057024774184>')
+        .setEmoji(githubEmoji)
         .setURL(GITHUB_URL),
       new ButtonBuilder()
         .setLabel('Website')
         .setStyle(ButtonStyle.Link)
-        .setEmoji('<:web:1577330133168033812>')
+        .setEmoji(webEmoji)
         .setURL(WEBSITE_URL),
     );
 

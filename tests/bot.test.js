@@ -5,6 +5,7 @@ const botrepo = require('../src/botrepo');
 const updates = require('../src/updates');
 const errors = require('../src/errors');
 const help = require('../src/help');
+const download = require('../src/commands/download');
 
 // Latest-first input (as GitHub returns them): [newest, ... , oldest].
 function makeList(count) {
@@ -153,6 +154,20 @@ test('giveaways.requirementError enforces role and account age', () => {
   assert.match(requirementError(member, { requirements: { roleId: 'r1' } }), /role/);
   assert.match(requirementError(member, { requirements: { minAccountAgeDays: 30 } }), /account/);
   assert.strictEqual(requirementError(member, { requirements: null }), null);
+});
+
+test('download resolveEmoji falls back to plain emoji outside the main guild', () => {
+  // No guild (DM) or guild without the icons => plain Unicode glyphs, never raw markup.
+  assert.strictEqual(download.resolveEmoji('windows', null), '🪟');
+  assert.strictEqual(download.resolveEmoji('macos', null), '🍎');
+  assert.strictEqual(download.resolveEmoji('linux', null), '🐧');
+  assert.strictEqual(download.resolveEmoji('github', null), '⭐');
+  assert.strictEqual(download.resolveEmoji('web', null), '🌐');
+  assert.strictEqual(download.resolveEmoji('windows', { emojis: { cache: { has: () => false } } }), '🪟');
+
+  // Guild that has the icons => custom emoji markup.
+  const withIcons = { emojis: { cache: { has: (id) => id === '1577330257185214505' } } };
+  assert.strictEqual(download.resolveEmoji('windows', withIcons), '<:windows:1577330257185214505>');
 });
 
 test('link command has valid name, description, and required code option', () => {
