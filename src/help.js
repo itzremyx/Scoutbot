@@ -7,7 +7,7 @@ const {
 const { isBotOwner, makeEmbed } = require('./utils');
 
 const CATEGORIES = {
-  moderation: { label: 'Moderation', emoji: String.fromCodePoint(0x1F6E1), description: 'Kick, ban, temporary punishments, appeals, warnings, voice moderation and moderation history', commands: ['kick', 'ban', 'unban', 'tempban', 'timeout', 'tempmute', 'untimeout', 'punishments', 'pardon', 'appeal', 'warn', 'unwarn', 'warnings', 'automod', 'modlog', 'nick', 'raid', 'voice-mod', 'staff', 'roles'] },
+  moderation: { label: 'Moderation', emoji: String.fromCodePoint(0x1F6E1), description: 'Kick, ban, temporary punishments, appeals, warnings, voice moderation and moderation history', commands: ['kick', 'ban', 'unban', 'tempban', 'timeout', 'tempmute', 'untimeout', 'punishments', 'pardon', 'appeal', 'warn', 'unwarn', 'warnings', 'automod', 'modlog', 'nick', 'raid', 'voice-mod', 'staff', 'roles', 'audit'] },
   channels: { label: 'Channels', emoji: String.fromCodePoint(0x1F4AC), description: 'Purge, slowmode, locks, broadcast, sticky messages and polls', commands: ['purge', 'purge-user-time', 'slowmode', 'lock', 'unlock', 'lockdown', 'unlockdown', 'broadcast', 'sticky', 'poll'] },
   levels: { label: 'Levels', emoji: String.fromCodePoint(0x1F4C8), description: 'XP, rank cards and leaderboard', commands: ['rank', 'leaderboard', 'xp', 'levels'] },
   giveaways: { label: 'Giveaways', emoji: String.fromCodePoint(0x1F389), description: 'Start and manage giveaways with entry requirements and rerolls', commands: ['giveaway'] },

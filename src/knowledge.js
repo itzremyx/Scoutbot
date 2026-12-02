@@ -28,6 +28,7 @@ const SCOUTCODE = [
   "ai: AI status, model and reasoning-effort controls",
   "appeal: Appeal a ban, timeout or temporary punishment",
   "ask: Ask the bot a question",
+  "audit: Audit the server for permission, configuration and hygiene problems",
   "automod: Configure automatic moderation (blocked words and strike timeouts)",
   "avatar: Show a member's Discord avatar",
   "backup: Snapshot and restore roles and channels",

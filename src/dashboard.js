@@ -14,6 +14,7 @@ const activity = require('./activity');
 const backups = require('./backups');
 const controls = require('./controls');
 const security = require('./security');
+const audit = require('./audit');
 const { labelOf } = require('./modlog');
 const { formatDuration } = require('./utils');
 
@@ -481,6 +482,7 @@ const ICONS = {
   activity: '<path d="M3 12h4l3 8 4-16 3 8h4"/>',
   health: '<path d="M3 12h4l2-5 4 12 2-7h6"/>',
   security: '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  audit: '<path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
   controls: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
 };
@@ -664,6 +666,59 @@ input[type=number].input{width:auto;min-width:90px}
 .word-x{font:inherit;font-size:14px;font-weight:800;line-height:1;color:#ffa0ab;background:rgba(255,255,255,.07);border:0;border-radius:999px;width:18px;height:18px;cursor:pointer;display:grid;place-items:center;padding:0}
 .word-x:hover{background:rgba(255,255,255,.17)}
 .filters{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:16px}
+/* --- polish pass: finer surfaces, clearer hierarchy, calmer motion --- */
+html{scrollbar-color:rgba(124,140,255,.45) transparent;scrollbar-width:thin}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(124,140,255,.28);border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(124,140,255,.5);background-clip:padding-box}
+::selection{background:rgba(124,140,255,.35);color:#fff}
+:focus-visible{outline:2px solid rgba(124,140,255,.65);outline-offset:2px;border-radius:8px}
+.page-head h3{background:linear-gradient(120deg,#fff 0%,#dfe4ff 45%,var(--accent-2) 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.card .value{font-variant-numeric:tabular-nums}
+.card:hover{box-shadow:0 16px 42px -12px rgba(0,0,0,.7),0 0 0 1px rgba(124,140,255,.18),inset 0 1px 0 rgba(255,255,255,.16)}
+.panel{scroll-margin-top:80px}
+.section-head h4{display:flex;align-items:center;gap:8px}
+table tbody td{font-variant-numeric:tabular-nums}
+.badge{backdrop-filter:blur(6px)}
+.kv-item{transition:border-color .18s,background .18s}
+.kv-item:hover{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.07)}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none;filter:none}
+.empty{line-height:1.6;padding:0 12px}
+/* audit page */
+.audit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:18px;align-items:start}
+.audit-grid>.audit-col:empty{display:none}
+.audit-hero{display:grid;grid-template-columns:auto 1fr;gap:26px;align-items:center}
+.audit-ring{position:relative;width:132px;height:132px;flex:none}
+.audit-ring svg{transform:rotate(-90deg);display:block}
+.audit-ring .track{stroke:rgba(255,255,255,.09)}
+.audit-ring .prog{stroke-linecap:round;transition:stroke-dasharray .6s ease}
+.audit-ring .score{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.audit-ring .score b{font-size:31px;font-weight:780;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.audit-ring .score span{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-top:5px}
+.audit-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.audit-fact{padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--border)}
+.audit-fact .k{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.audit-fact .v{margin-top:4px;font-size:19px;font-weight:750;font-variant-numeric:tabular-nums}
+.audit-check{display:flex;gap:14px;padding:15px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.audit-check:last-child{border-bottom:none}
+.audit-dot{width:9px;height:9px;border-radius:50%;flex:none;margin-top:6px}
+.audit-dot.danger{background:var(--danger);box-shadow:0 0 0 4px rgba(255,94,112,.14)}
+.audit-dot.warn{background:var(--warn);box-shadow:0 0 0 4px rgba(255,180,84,.13)}
+.audit-dot.info{background:var(--accent);box-shadow:0 0 0 4px rgba(124,140,255,.14)}
+.audit-dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(61,220,145,.12)}
+.audit-body{min-width:0;flex:1}
+.audit-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13.5px;font-weight:650}
+.audit-hint{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+.audit-items{margin:9px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.audit-items li{font-size:12.5px;color:#dfe3f2;display:flex;gap:8px;align-items:baseline;word-break:break-word}
+.audit-items li::before{content:"";width:4px;height:4px;border-radius:50%;background:rgba(152,160,181,.75);flex:none;transform:translateY(-2px)}
+.audit-items .fix{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:#b9c2ff;background:rgba(124,140,255,.14);border-radius:6px;padding:1px 6px}
+.audit-more{font-size:11.5px;color:var(--muted);margin-top:6px}
+@media (max-width:860px){.audit-hero{grid-template-columns:1fr;justify-items:start;gap:18px}}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important}
+}
 /* responsive */
 @media (max-width:1020px){.grid-2{grid-template-columns:1fr}}
 @media (max-width:860px){
@@ -848,6 +903,7 @@ function layout({ active, title, subtitle, content, ready, data }) {
       ${navItem('/server', 'Server', 'server', active === 'server')}
       ${navItem('/activity', 'Activity', 'activity', active === 'activity')}
       ${navItem('/security', 'Security', 'security', active === 'security')}
+      ${navItem('/audit', 'Audit', 'audit', active === 'audit')}
       ${navItem('/health', 'Health', 'health', active === 'health')}
       <div class="nav-label">Support</div>
       ${navItem('/tickets', 'Tickets & transcripts', 'tickets', active === 'tickets')}
@@ -1317,6 +1373,89 @@ function renderSecurity(sec, data) {
 }
 
 
+function renderAudit(data) {
+  const guild = guildRef();
+  if (!guild) {
+    return layout({ active: 'audit', title: 'Audit', subtitle: 'Server hygiene', content: '<div class="panel"><div class="empty" style="height:160px">The server is not cached yet. Try again in a moment.</div></div>', ready: data.ready, data });
+  }
+
+  const report = audit.auditGuild(guild);
+  const bySeverity = { danger: [], warn: [], info: [], ok: [] };
+  for (const check of report.results) bySeverity[check.severity]?.push(check);
+
+  const tones = { danger: '#ff5e70', warn: '#ffb454', info: '#7c8cff', ok: '#3ddc91' };
+  const ringColor = tones[report.grade === 'poor' ? 'danger' : report.grade === 'fair' ? 'warn' : 'ok'];
+  const circumference = 2 * Math.PI * 56;
+  const filled = (report.score / 100) * circumference;
+
+  const itemList = (check) => {
+    if (!check.items.length) return '';
+    const shown = check.items.slice(0, 4).map((item) => {
+      const name = esc(item.name ?? item.id ?? '?');
+      return `<li><span>${name}</span>${item.fix ? `<span class="fix">${esc(item.fix)}</span>` : ''}</li>`;
+    });
+    if (check.items.length > 4) shown.push(`<li class="audit-more">…and ${check.items.length - 4} more</li>`);
+    return `<ul class="audit-items">${shown.join('')}</ul>`;
+  };
+
+  const checkRow = (check) => {
+    const passed = check.severity === 'ok';
+    return `
+    <div class="audit-check">
+      <span class="audit-dot ${check.severity}"></span>
+      <div class="audit-body">
+        <div class="audit-title">${esc(check.label)}${passed ? '<span class="badge ok">pass</span>' : `<span class="badge ${check.severity}">${check.items.length}</span>`}</div>
+        <div class="audit-hint">${esc(check.hint ?? '')}</div>
+        ${passed ? '' : itemList(check)}
+      </div>
+    </div>`;
+  };
+
+  const section = (title, list) =>
+    list.length
+      ? `<div class="section"><div class="section-head"><h4>${title}</h4><span class="muted" style="font-size:12px">${list.length} check${list.length === 1 ? '' : 's'}</span></div><div class="panel">${list.map(checkRow).join('')}</div></div>`
+      : '';
+
+  const column = (title, list) =>
+    list.length ? `<div class="audit-col">${section(title, list)}</div>` : '';
+
+  const content = `
+    <div class="page-head">
+      <div><h3>Audit</h3><p>Permissions, configuration and hygiene for ${esc(report.guildName)}. Read-only.</p></div>
+      <a class="btn ghost small" href="/audit">Re-run</a>
+    </div>
+
+    <div class="panel">
+      <div class="audit-hero">
+        <div class="audit-ring">
+          <svg width="132" height="132" viewBox="0 0 132 132">
+            <circle class="track" cx="66" cy="66" r="56" fill="none" stroke-width="10"/>
+            <circle class="prog" cx="66" cy="66" r="56" fill="none" stroke-width="10" stroke="${ringColor}" stroke-dasharray="${filled.toFixed(1)} ${circumference.toFixed(1)}"/>
+          </svg>
+          <div class="score"><b>${report.score}</b><span>${esc(report.grade)}</span></div>
+        </div>
+        <div>
+          <div class="section-head" style="margin-bottom:12px"><h4>Health score</h4><span class="muted" style="font-size:12px">${report.totalIssues} finding${report.totalIssues === 1 ? '' : 's'}</span></div>
+          <div class="audit-facts">
+            <div class="audit-fact"><div class="k">Critical</div><div class="v" style="color:var(--danger)">${report.counts.danger}</div></div>
+            <div class="audit-fact"><div class="k">Warning</div><div class="v" style="color:var(--warn)">${report.counts.warn}</div></div>
+            <div class="audit-fact"><div class="k">Notes</div><div class="v" style="color:var(--accent)">${report.counts.info}</div></div>
+            <div class="audit-fact"><div class="k">Passing</div><div class="v" style="color:var(--ok)">${report.counts.ok}</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="audit-grid">
+      ${column('Critical', bySeverity.danger)}
+      ${column('Warnings', bySeverity.warn)}
+      ${column('Notes', bySeverity.info)}
+      ${column('All clear', bySeverity.ok)}
+    </div>`;
+
+  return layout({ active: 'audit', title: 'Audit', subtitle: 'Server hygiene', content, ready: data.ready, data });
+}
+
 function renderControls(data) {
   const action = (id, label, description, confirmText, tone = '') =>
     `<div class="feed-item"><div class="feed-body"><div class="feed-title">${esc(label)}</div><div class="feed-detail">${esc(description)}</div></div><button class="btn ${tone}" data-control="${id}"${confirmText ? ` data-confirm="${esc(confirmText)}"` : ''}>Run</button></div>`;
@@ -1688,6 +1827,9 @@ async function route(req, res) {
   if (pathname === '/security') {
     return send(res, 200, renderSecurity(security.securityData(), data), 'text/html; charset=utf-8');
   }
+  if (pathname === '/audit') {
+    return send(res, 200, renderAudit(data), 'text/html; charset=utf-8');
+  }
   if (pathname === '/health') {
     return send(res, 200, renderHealth(await healthData(), data), 'text/html; charset=utf-8');
   }
@@ -1744,6 +1886,7 @@ module.exports = {
   renderPage,
   renderLogin,
   renderSecurity,
+  renderAudit,
   renderServer,
   renderActivity,
   renderHealth,
