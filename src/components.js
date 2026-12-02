@@ -6,8 +6,34 @@ const { handleMarkSelect } = require('./commands/mark');
 const { joinGiveaway } = require('./giveaways');
 const { handleAppealButton } = require('./appeals');
 const { handleHelpEnglish, handleHelpSelect } = require('./help');
+const selfroles = require('./selfroles');
 const { makeEmbed, sendLog } = require('./utils');
 const store = require('./storage');
+
+// The pick-your-roles menu: adds the picked roles and removes the ones that were unchecked.
+async function handleSelfRoleSelect(interaction) {
+  const cfg = selfroles.selfRoleConfig(interaction.guild.id);
+  if (!cfg.enabled) {
+    return interaction.reply({
+      content: 'The role menu is currently disabled.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  const result = await selfroles.applySelection(interaction.guild, interaction.user, interaction.values);
+  if (result.error) {
+    return interaction.reply({ content: result.error, flags: MessageFlags.Ephemeral });
+  }
+
+  const added = result.added ? `Added ${result.added} role(s).` : '';
+  const removed = result.removed ? `Removed ${result.removed} role(s).` : '';
+  const summary = [added, removed].filter(Boolean).join(' ') || 'No change.';
+
+  return interaction.reply({
+    content: `Roles updated. ${summary}`,
+    flags: MessageFlags.Ephemeral,
+  });
+}
 
 async function handleTicketSelect(interaction) {
   const type = interaction.values[0];
@@ -76,6 +102,7 @@ async function handleComponent(interaction) {
   if (id === 'help:select' || id.startsWith('help:select:')) return handleHelpSelect(interaction, require('./loader').allCommands());
   if (id === 'help:english') return handleHelpEnglish(interaction, require('./loader').allCommands());
   if (id === 'ai_feedback_up' || id === 'ai_feedback_down') return handleAiFeedback(interaction);
+  if (id === 'selfrole:select') return handleSelfRoleSelect(interaction);
 }
 
 // Records 👍👎 feedback on an AI answer and acknowledges the voter ephemerally.

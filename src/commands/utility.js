@@ -1,5 +1,6 @@
 const { ChannelType, EmbedBuilder, SlashCommandBuilder, time, TimestampStyles } = require('discord.js');
 const { fetchMember, formatDuration, makeEmbed } = require('../utils');
+const levels = require('../levels');
 
 const ping = {
   data: new SlashCommandBuilder().setName('ping').setDescription('Check the bot latency'),
@@ -89,6 +90,17 @@ const serverinfo = {
     const text = channels.filter((c) => c.type === ChannelType.GuildText).size;
     const voice = channels.filter((c) => c.type === ChannelType.GuildVoice).size;
 
+    const members = guild.members.cache;
+    const online = members.filter((m) => m.presence?.status !== 'offline').size;
+    const bots = members.filter((m) => m.user.bot).size;
+
+    const levelCfg = levels.levelsConfig(guild.id);
+    const topXp = Object.entries(levelCfg.users ?? {})
+      .sort(([, a], [, b]) => b.xp - a.xp)
+      .slice(0, 3)
+      .map(([id, rec]) => `<@${id}> (${rec.xp} XP)`)
+      .join('\n') || 'None';
+
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
       .setTitle(guild.name)
@@ -96,9 +108,12 @@ const serverinfo = {
         { name: 'ID', value: guild.id, inline: true },
         { name: 'Owner', value: owner ? `<@${owner.id}>` : 'Unknown', inline: true },
         { name: 'Members', value: String(guild.memberCount), inline: true },
+        { name: 'Online', value: String(online), inline: true },
+        { name: 'Bots', value: String(bots), inline: true },
         { name: 'Channels', value: `${text} text, ${voice} voice`, inline: true },
         { name: 'Roles', value: String(guild.roles.cache.size - 1), inline: true },
         { name: 'Boosts', value: `${guild.premiumSubscriptionCount ?? 0} (tier ${guild.premiumTier})`, inline: true },
+        { name: 'Top XP', value: topXp, inline: false },
         { name: 'Created', value: time(guild.createdAt, TimestampStyles.LongDate), inline: false },
       );
     const icon = guild.iconURL({ size: 256 });
