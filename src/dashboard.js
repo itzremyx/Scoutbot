@@ -16,6 +16,7 @@ const controls = require('./controls');
 const security = require('./security');
 const audit = require('./audit');
 const { labelOf } = require('./modlog');
+const { listPunishments } = require('./punishments');
 const { formatDuration } = require('./utils');
 
 // Owner-facing control panel for a single-server installation. It is disabled unless
@@ -482,6 +483,7 @@ const ICONS = {
   activity: '<path d="M3 12h4l3 8 4-16 3 8h4"/>',
   health: '<path d="M3 12h4l2-5 4 12 2-7h6"/>',
   security: '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  moderation: '<path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M4 7l-2.6 6.4h5.2z"/><path d="M20 7l2.6 6.4h-5.2z"/>',
   audit: '<path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
   controls: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
@@ -903,6 +905,7 @@ function layout({ active, title, subtitle, content, ready, data }) {
       ${navItem('/server', 'Server', 'server', active === 'server')}
       ${navItem('/activity', 'Activity', 'activity', active === 'activity')}
       ${navItem('/security', 'Security', 'security', active === 'security')}
+      ${navItem('/moderation', 'Moderation', 'moderation', active === 'moderation')}
       ${navItem('/audit', 'Audit', 'audit', active === 'audit')}
       ${navItem('/health', 'Health', 'health', active === 'health')}
       <div class="nav-label">Support</div>
@@ -1100,6 +1103,147 @@ function renderServer(detail, data) {
       ${detail.appeals.map((appeal) => `<tr><td>${appeal.id}</td><td><span class="mono">${esc(appeal.userId)}</span></td><td>${ago(appeal.createdAt)}</td><td>${esc(String(appeal.reason || '').slice(0, 180))}</td></tr>`).join('')}
     </tbody></table></div></div>` : ''}`;
   return layout({ active: 'server', title: 'Server', subtitle: detail.name, content, ready: data.ready, data });
+}
+
+// Moderation overview: who is punished right now, who warns the most, and what moderators did
+// recently. Read-only on purpose: actions stay in Discord (or /controls), the page only reports.
+function moderationData() {
+  const guildId = config.mainGuildId;
+  const g = store.guild(guildId);
+  const now = Date.now();
+
+  const warnings = Object.entries(g.warnings ?? {})
+    .map(([userId, list]) => {
+      const entries = Array.isArray(list) ? list : [];
+      const latest = entries.reduce((best, item) => (!best || (item.createdAt ?? 0) > (best.createdAt ?? 0) ? item : best), null);
+      return { userId, count: entries.length, latest };
+    })
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count || (b.latest?.createdAt ?? 0) - (a.latest?.createdAt ?? 0));
+
+  const activePunishments = listPunishments(guildId).filter((item) => item.active);
+  const allPunishments = listPunishments(guildId, { activeOnly: false });
+  const entries = (g.modlog?.entries ?? []).slice().reverse();
+  const week = entries.filter((entry) => (entry.at ?? 0) >= now - 7 * 86_400_000);
+  const counts = {};
+  for (const entry of week) counts[entry.action] = (counts[entry.action] ?? 0) + 1;
+
+  return {
+    warnings,
+    activePunishments,
+    entries,
+    weekTotal: week.length,
+    allTotal: allPunishments.length,
+    breakdown: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6),
+    warningTotal: warnings.reduce((sum, item) => sum + item.count, 0),
+  };
+}
+
+const PUNISHMENT_META = {
+  tempban: { label: 'Temp ban', cls: 'danger' },
+  tempmute: { label: 'Temp mute', cls: 'warn' },
+};
+
+function renderModeration(data) {
+  const guild = guildRef();
+  if (!guild) {
+    return layout({
+      active: 'moderation',
+      title: 'Moderation',
+      subtitle: 'Warnings and punishments',
+      content: '<div class="panel"><div class="empty" style="height:160px">The server is not cached yet. Try again in a moment.</div></div>',
+      ready: data.ready,
+      data,
+    });
+  }
+
+  const mod = moderationData();
+  const member = (id) => {
+    const name = resolveUserName(id);
+    return name ? esc(name) : `<span class="mono">${esc(id)}</span>`;
+  };
+
+  const punishmentRows = mod.activePunishments
+    .map((item) => {
+      const meta = PUNISHMENT_META[item.type] ?? { label: item.type, cls: 'info' };
+      return `<tr>
+        <td><span class="badge ${meta.cls}">${esc(meta.label)}</span></td>
+        <td>${member(item.userId)}<div class="muted mono" style="font-size:11px">${esc(item.userId)}</div></td>
+        <td>${item.moderatorId ? member(item.moderatorId) : '<span class="muted">—</span>'}</td>
+        <td>${item.reason ? esc(item.reason) : '<span class="muted">no reason given</span>'}</td>
+        <td>${esc(untilLabel(item.expiresAt))}<div class="muted" style="font-size:11px">started ${ago(item.createdAt)}</div></td>
+      </tr>`;
+    })
+    .join('');
+
+  const warningRows = mod.warnings
+    .slice(0, 12)
+    .map((item) => `<tr>
+        <td>${member(item.userId)}<div class="muted mono" style="font-size:11px">${esc(item.userId)}</div></td>
+        <td><span class="badge ${item.count >= 3 ? 'danger' : 'warn'}">${item.count}</span></td>
+        <td>${item.latest?.reason ? esc(item.latest.reason) : '<span class="muted">no reason given</span>'}</td>
+        <td>${ago(item.latest?.createdAt)}</td>
+      </tr>`)
+    .join('');
+
+  const actionRows = mod.entries
+    .slice(0, 25)
+    .map((entry) => `<tr>
+        <td class="muted" style="white-space:nowrap">${ago(entry.at)}</td>
+        <td><span class="badge info">${esc(labelOf(entry))}</span></td>
+        <td>${member(entry.userId)}</td>
+        <td>${entry.moderatorId ? member(entry.moderatorId) : '<span class="muted">automatic</span>'}</td>
+        <td>${entry.reason ? esc(entry.reason) : '<span class="muted">—</span>'}</td>
+      </tr>`)
+    .join('');
+
+  const breakdown = mod.breakdown.length
+    ? `<div class="word-list">${mod.breakdown
+        .map(([action, count]) => `<div class="kv-item"><span class="mono">${esc(action)}</span><span class="badge muted">${fmt(count)}</span></div>`)
+        .join('')}</div>`
+    : '<div class="empty" style="height:90px">No moderator action in the last 7 days.</div>';
+
+  const content = `
+    <div class="page-head">
+      <div><h3>Moderation</h3><p>Punishments in force, warnings and the moderator journal for ${esc(guild.name)}.</p></div>
+      <a class="btn ghost small" href="/api/export/modlog.csv">Export CSV</a>
+    </div>
+    <div class="cards">
+      ${kpi('Active punishments', 'kpi-punish', fmt(mod.activePunishments.length), `${fmt(mod.allTotal)} recorded in total`)}
+      ${kpi('Active warnings', 'kpi-warnings', fmt(mod.warningTotal), `across ${fmt(mod.warnings.length)} member(s)`)}
+      ${kpi('Actions (7d)', 'kpi-modactions', fmt(mod.weekTotal), `${fmt(mod.entries.length)} kept in the journal`)}
+      ${kpi('Members punished', 'kpi-punished', fmt(new Set(mod.activePunishments.map((item) => item.userId)).size), 'currently under a sanction')}
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Punishments in force</h4><a class="more" href="/activity?kind=moderation">View activity →</a></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>Type</th><th>Member</th><th>Moderator</th><th>Reason</th><th>Expires</th></tr></thead>
+        <tbody>${punishmentRows || '<tr><td colspan="5"><div class="empty" style="height:120px">Nobody is under a temporary ban or mute right now.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Warnings by member</h4><span class="muted" style="font-size:12px">Most warned first</span></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>Member</th><th>Warnings</th><th>Latest reason</th><th>Last warning</th></tr></thead>
+        <tbody>${warningRows || '<tr><td colspan="4"><div class="empty" style="height:120px">No active warning. Use /warn to issue one.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Actions in the last 7 days</h4></div>
+      <div class="panel">${breakdown}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Moderator journal</h4><span class="muted" style="font-size:12px">Newest first</span></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>When</th><th>Action</th><th>Member</th><th>Moderator</th><th>Reason</th></tr></thead>
+        <tbody>${actionRows || '<tr><td colspan="5"><div class="empty" style="height:120px">Nothing journaled yet. /kick, /ban, /warn and auto-mod write here.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+  return layout({ active: 'moderation', title: 'Moderation', subtitle: 'Punishments and warnings', content, ready: data.ready, data });
 }
 
 function renderTickets(list, query = '') {
@@ -1683,6 +1827,10 @@ async function route(req, res) {
     return send(res, 200, JSON.stringify(security.securityData(), null, 2), 'application/json; charset=utf-8');
   }
 
+  if (pathname === '/api/moderation' && req.method === 'GET') {
+    return send(res, 200, JSON.stringify(moderationData(), null, 2), 'application/json; charset=utf-8');
+  }
+
   if (pathname === '/api/export/activity.csv' && req.method === 'GET') {
     return sendCsv(res, 'scoutbot-activity.csv', exportActivityRows());
   }
@@ -1827,6 +1975,9 @@ async function route(req, res) {
   if (pathname === '/security') {
     return send(res, 200, renderSecurity(security.securityData(), data), 'text/html; charset=utf-8');
   }
+  if (pathname === '/moderation') {
+    return send(res, 200, renderModeration(data), 'text/html; charset=utf-8');
+  }
   if (pathname === '/audit') {
     return send(res, 200, renderAudit(data), 'text/html; charset=utf-8');
   }
@@ -1887,6 +2038,7 @@ module.exports = {
   renderLogin,
   renderSecurity,
   renderAudit,
+  renderModeration,
   renderServer,
   renderActivity,
   renderHealth,

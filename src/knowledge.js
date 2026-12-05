@@ -36,7 +36,7 @@ const SCOUTCODE = [
   "ban: Ban a member from the server",
   "botreload: Reload commands and components without restarting (bot owner only)",
   "botstats: Show bot uptime, AI usage and metrics",
-  "broadcast: Send a message to several channels at once (announcements)",
+  "broadcast: Announce to several channels — compose, preview, pick channels from a menu, then send",
   "changelog: Show the latest commits for ScoutBot or ScoutCode",
   "config: Show the server configuration",
   "debug: Show safe bot diagnostics (bot owner only)",

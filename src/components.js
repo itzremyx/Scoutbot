@@ -6,6 +6,7 @@ const { handleMarkSelect } = require('./commands/mark');
 const { joinGiveaway } = require('./giveaways');
 const { handleAppealButton } = require('./appeals');
 const { handleHelpEnglish, handleHelpSelect } = require('./help');
+const { handleBroadcastButton, handleBroadcastSelect } = require('./commands/broadcast');
 const selfroles = require('./selfroles');
 const { makeEmbed, sendLog } = require('./utils');
 const store = require('./storage');
@@ -95,6 +96,8 @@ async function handleComponent(interaction) {
   }
   if (id.startsWith('unwarn:select:')) return handleUnwarnSelect(interaction);
   if (id === 'automod:remove') return handleAutomodRemoveSelect(interaction);
+  if (id.startsWith('broadcast:channels:')) return handleBroadcastSelect(interaction);
+  if (id.startsWith('broadcast:send:') || id.startsWith('broadcast:cancel:')) return handleBroadcastButton(interaction);
   if (id === 'unban:select') return handleUnbanSelect(interaction);
   if (id.startsWith('giveaway:join:')) return joinGiveaway(interaction);
   if (id.startsWith('appeal:')) return handleAppealButton(interaction);
