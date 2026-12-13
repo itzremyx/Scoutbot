@@ -33,6 +33,9 @@ const metrics = require('./src/metrics');
 const stats = require('./src/stats');
 const weeklyreport = require('./src/weeklyreport');
 const dashboard = require('./src/dashboard');
+const starboard = require('./src/starboard');
+const birthdays = require('./src/birthdays');
+const counting = require('./src/counting');
 const suggestionClose = require('./src/suggestionClose');
 const mark = require('./src/mark');
 const { fail, isBotOwner, makeEmbed, sendLog } = require('./src/utils');
@@ -92,6 +95,9 @@ antiphish.register(client);
 // skip this one, which made reaction-based closing silently do nothing after a restart.
 suggestionClose.register(client);
 mark.register(client);
+starboard.register(client);
+birthdays.register(client);
+counting.register(client);
 
 function friendlyError(err) {
   if (err.code === 50013) return 'I am missing the permissions needed for this action.';

@@ -104,6 +104,12 @@ const SCOUTCODE = [
   "warn: Warn a member",
   "warnings: Show a member's warnings",
   "xp: Manage a member's XP",
+  "birthday: Save your birthday and let the server announce it",
+  "counting: Set up a counting channel where members count up together",
+  "embed: Build a formatted embed, preview it, then post it in a channel",
+  "event: Create and manage scheduled server events",
+  "note: Private moderator notes about a member",
+  "starboard: Repost messages that reach a number of star reactions",
 
   "",
   '--- ScoutCode API (https://gentra.xyz/router) ---',

@@ -17,6 +17,8 @@ const security = require('./security');
 const audit = require('./audit');
 const { labelOf } = require('./modlog');
 const { listPunishments } = require('./punishments');
+const { memberStats } = require('./memberstats');
+const notes = require('./notes');
 const { formatDuration } = require('./utils');
 
 // Owner-facing control panel for a single-server installation. It is disabled unless
@@ -1160,7 +1162,7 @@ function renderModeration(data) {
   const mod = moderationData();
   const member = (id) => {
     const name = resolveUserName(id);
-    return name ? esc(name) : `<span class="mono">${esc(id)}</span>`;
+    return `<a href="/member/${encodeURIComponent(id)}">${name ? esc(name) : `<span class="mono">${esc(id)}</span>`}</a>`;
   };
 
   const punishmentRows = mod.activePunishments
@@ -1244,6 +1246,117 @@ function renderModeration(data) {
       </table></div>
     </div>`;
   return layout({ active: 'moderation', title: 'Moderation', subtitle: 'Punishments and warnings', content, ready: data.ready, data });
+}
+
+function renderMember(userId, data) {
+  const guild = guildRef();
+  if (!guild) {
+    return layout({
+      active: 'moderation',
+      title: 'Member',
+      subtitle: 'Member profile',
+      content: '<div class="panel"><div class="empty" style="height:160px">The server is not cached yet. Try again in a moment.</div></div>',
+      ready: data.ready,
+      data,
+    });
+  }
+
+  const guildId = config.mainGuildId;
+  const stats = memberStats(guildId, userId);
+  const storeGuild = store.guild(guildId);
+  const name = resolveUserName(userId) ?? userId;
+  const memberObj = guild.members?.cache?.get(userId) ?? null;
+  const warnings = storeGuild.warnings?.[userId] ?? [];
+  const punishments = listPunishments(guildId, { activeOnly: true }).filter((item) => item.userId === String(userId));
+  const noteList = notes.listNotes(guildId, userId);
+  const who = (id) => (id ? esc(resolveUserName(id) ?? id) : '<span class="muted">—</span>');
+  const joined = memberObj?.joinedTimestamp ? ago(memberObj.joinedTimestamp) : 'unknown';
+
+  const punishmentRows = punishments
+    .map((item) => `<tr>
+        <td><span class="badge ${item.type === 'tempban' ? 'danger' : 'warn'}">${esc(item.type === 'tempban' ? 'Temp ban' : 'Temp mute')}</span></td>
+        <td>${item.reason ? esc(item.reason) : '<span class="muted">no reason given</span>'}</td>
+        <td>${who(item.moderatorId)}</td>
+        <td>${esc(untilLabel(item.expiresAt))}<div class="muted" style="font-size:11px">started ${ago(item.createdAt)}</div></td>
+      </tr>`)
+    .join('');
+
+  const warningRows = warnings
+    .slice()
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .map((warning) => `<tr>
+        <td class="mono">#${warning.id}</td>
+        <td>${warning.reason ? esc(warning.reason) : '<span class="muted">no reason given</span>'}</td>
+        <td>${who(warning.moderatorId)}</td>
+        <td class="muted">${ago(warning.createdAt)}</td>
+      </tr>`)
+    .join('');
+
+  const noteRows = noteList
+    .map((note) => `<tr>
+        <td class="mono">#${note.id}</td>
+        <td>${esc(note.text)}</td>
+        <td>${who(note.authorId)}</td>
+        <td class="muted">${ago(note.at)}</td>
+      </tr>`)
+    .join('');
+
+  const actionRows = stats.moderation.recent
+    .slice(0, 20)
+    .map((entry) => `<tr>
+        <td class="muted" style="white-space:nowrap">${ago(entry.at)}</td>
+        <td><span class="badge info">${esc(entry.label)}</span></td>
+        <td>${who(entry.moderatorId)}</td>
+        <td>${entry.reason ? esc(entry.reason) : '<span class="muted">—</span>'}</td>
+      </tr>`)
+    .join('');
+
+  const content = `
+    <div class="page-head">
+      <div><h3>${esc(name)}</h3><p>XP, sanctions, warnings and moderator notes. <span class="mono">${esc(userId)}</span></p></div>
+      <a class="btn ghost small" href="/moderation">← Moderation</a>
+    </div>
+    <div class="cards">
+      ${kpi('Level', 'kpi-level', fmt(stats.level.level), `${fmt(stats.level.xp)} XP`)}
+      ${kpi('XP rank', 'kpi-rank', stats.level.rank ? `#${stats.level.rank}` : '—', 'on this server')}
+      ${kpi('Messages', 'kpi-messages', fmt(stats.level.messages), `voice ${formatDuration(stats.level.voiceMs)}`)}
+      ${kpi('Active warnings', 'kpi-mwarnings', fmt(warnings.length), `${fmt(noteList.length)} note(s)`)}
+      ${kpi('Active punishments', 'kpi-mpunish', fmt(punishments.length), `joined ${joined}`)}
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Punishments in force</h4></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>Type</th><th>Reason</th><th>Moderator</th><th>Expires</th></tr></thead>
+        <tbody>${punishmentRows || '<tr><td colspan="4"><div class="empty" style="height:100px">No active sanction.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Active warnings</h4></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>ID</th><th>Reason</th><th>Moderator</th><th>When</th></tr></thead>
+        <tbody>${warningRows || '<tr><td colspan="4"><div class="empty" style="height:100px">No active warning.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Moderator notes</h4><span class="muted" style="font-size:12px">Staff only</span></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>ID</th><th>Note</th><th>Author</th><th>When</th></tr></thead>
+        <tbody>${noteRows || '<tr><td colspan="4"><div class="empty" style="height:100px">No note. Use /note add.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h4>Recent moderation</h4><span class="muted" style="font-size:12px">Newest first</span></div>
+      <div class="panel flush"><table>
+        <thead><tr><th>When</th><th>Action</th><th>Moderator</th><th>Reason</th></tr></thead>
+        <tbody>${actionRows || '<tr><td colspan="4"><div class="empty" style="height:100px">No moderation action recorded.</div></td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+
+  return layout({ active: 'moderation', title: name, subtitle: 'Member profile', content, ready: data.ready, data });
 }
 
 function renderTickets(list, query = '') {
@@ -2003,6 +2116,10 @@ async function route(req, res) {
     }
     return send(res, 200, renderTickets(list, query), 'text/html; charset=utf-8');
   }
+  const memberMatch = pathname.match(/^\/member\/(\d{17,20})$/);
+  if (memberMatch) {
+    return send(res, 200, renderMember(memberMatch[1], data), 'text/html; charset=utf-8');
+  }
   const transcriptMatch = pathname.match(/^\/transcripts\/([^/]+)$/);
   if (transcriptMatch) {
     const transcript = readTranscript(transcriptMatch[1]);
@@ -2039,6 +2156,7 @@ module.exports = {
   renderSecurity,
   renderAudit,
   renderModeration,
+  renderMember,
   renderServer,
   renderActivity,
   renderHealth,
