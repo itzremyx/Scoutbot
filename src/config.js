@@ -57,7 +57,7 @@ function buildConfig() {
       model: process.env.AI_MODEL || 'minimax-m3.1-flash',
       // The fallback model must exist on AI_BASE_URL. If you switch to a different OpenAI-compatible
       // endpoint that does not serve qwen3.8-27b, set AI_MODEL_FALLBACK to a model it does serve.
-      fallbackModel: process.env.AI_MODEL_FALLBACK || 'qwen3.8-27b',
+      fallbackModel: process.env.AI_MODEL_FALLBACK || 'muse-ember-1.1',
       visionModel: process.env.AI_VISION_MODEL || 'auto',
       reasoningEffort: process.env.AI_REASONING_EFFORT ?? 'medium',
       maxTokens: 2048,

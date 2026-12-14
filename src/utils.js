@@ -1,4 +1,4 @@
-const { MessageFlags, EmbedBuilder, Team, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { MessageFlags, EmbedBuilder, Team } = require('discord.js');
 const store = require('./storage');
 
 const COLORS = { info: 0x5865f2, success: 0x57f287, warn: 0xfee75c, error: 0xed4245 };
@@ -34,20 +34,8 @@ function answerPayload(content) {
   return { content, flags: MessageFlags.SuppressEmbeds };
 }
 
-// AI answer with 👍👎 feedback buttons underneath.
 function feedbackPayload(content) {
-  const row = new ActionRowBuilder()
-    .addComponents(
-      new ButtonBuilder()
-        .setCustomId('ai_feedback_up')
-        .setLabel('👍')
-        .setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder()
-        .setCustomId('ai_feedback_down')
-        .setLabel('👎')
-        .setStyle(ButtonStyle.Secondary),
-    );
-  return { content, flags: MessageFlags.SuppressEmbeds, components: [row] };
+  return { content, flags: MessageFlags.SuppressEmbeds };
 }
 
 // Sends an error embed, either as a reply or by editing a deferred reply.
