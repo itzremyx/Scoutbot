@@ -219,11 +219,11 @@ function register(client) {
       for (const part of rest) await message.channel.send(answerPayload(part));
       // Keep long AI conversations out of the main channel: answer in a linked thread on public servers.
       // Ticket channels are already dedicated: never spawn a thread inside them.
-      const settings = store.data.guilds?.[message.guild.id];
+      const settings = message.guild ? store.data.guilds?.[message.guild.id] : null;
       const inTicket = settings?.tickets?.[channelId];
       if (!isDM && channelId !== config.aiChannelId && !inTicket && message.channel?.isThreadable?.()) {
         const created = await message.channel.threads.create({
-          name: `IA — ${(question || 'question').slice(0, 80)}`,
+          name: `AI — ${(question || 'question').slice(0, 80)}`,
           autoArchiveDuration: 60,
           reason: 'AI answer thread',
         }).catch(() => null);

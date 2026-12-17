@@ -10,12 +10,34 @@ const envNumber = (name, fallback) => {
   return raw && Number.isFinite(value) ? value : fallback;
 };
 
+// Secrets pasted into .env often keep spaces, newlines or surrounding quotes.
+const cleanSecret = (value) => (value ?? '').trim().replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+
+// dotenv keeps the first occurrence of a key, so a stale token left above a new one keeps
+// being used (and rejected) even after the new line is added.
+function warnOnDuplicateEnvKeys(keys) {
+  let text = '';
+  try {
+    text = require('fs').readFileSync(envPath, 'utf8');
+  } catch {
+    return;
+  }
+  const lines = text.split(/\r?\n/);
+  for (const key of keys) {
+    const pattern = new RegExp('^\\s*(?:export\\s+)?' + key + '\\s*=');
+    const count = lines.filter((line) => pattern.test(line)).length;
+    if (count > 1) console.warn(`Config: .env defines ${key} ${count} times; only the first line is read.`);
+  }
+}
+
+warnOnDuplicateEnvKeys(['GITHUB_TOKEN']);
+
 function buildConfig() {
   const chatBaseUrl = (process.env.AI_BASE_URL || 'https://scoutcode.dev/v1').replace(/\/+$/, '');
   const imageBaseUrl = (process.env.AI_IMAGE_BASE_URL || chatBaseUrl).replace(/\/+$/, '');
   return {
     token: process.env.DISCORD_TOKEN,
-    githubToken: process.env.GITHUB_TOKEN,
+    githubToken: cleanSecret(process.env.GITHUB_TOKEN) || undefined,
     // Repository watched for changelogs and used as the tracker for /report issues.
     githubRepo: process.env.GITHUB_REPO || 'itzremyx/Scoutbot',
     discordBotSecret: process.env.DISCORD_BOT_SECRET || '',
@@ -56,8 +78,8 @@ function buildConfig() {
       baseUrl: chatBaseUrl,
       model: process.env.AI_MODEL || 'minimax-m3.1-flash',
       // The fallback model must exist on AI_BASE_URL. If you switch to a different OpenAI-compatible
-      // endpoint that does not serve qwen3.8-27b, set AI_MODEL_FALLBACK to a model it does serve.
-      fallbackModel: process.env.AI_MODEL_FALLBACK || 'muse-ember-1.1',
+      // endpoint that does not serve nemotron-3.5-super-vl, set AI_MODEL_FALLBACK to a model it does serve.
+      fallbackModel: process.env.AI_MODEL_FALLBACK || 'nemotron-3.5-super-vl',
       visionModel: process.env.AI_VISION_MODEL || 'auto',
       reasoningEffort: process.env.AI_REASONING_EFFORT ?? 'medium',
       maxTokens: 2048,

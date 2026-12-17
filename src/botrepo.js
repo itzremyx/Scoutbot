@@ -20,6 +20,12 @@ let commitsEtag = null;
 let localGit = null;
 let githubAuth = true;
 
+function tokenKind(token) {
+  if (token.startsWith('github_pat_')) return 'fine-grained';
+  if (token.startsWith('ghp_')) return 'classic';
+  return 'unknown';
+}
+
 // Reads the bot's own checkout with git so a private repo still gets its changelog without a
 // GitHub token. Falls back to the GitHub API only when git is unavailable and a token is set.
 const { execFile } = require('child_process');
@@ -91,7 +97,9 @@ async function fetchApiCommits() {
   );
   if ((response.status === 401 || response.status === 403) && config.githubToken) {
     githubAuth = false;
-    console.warn('BotRepo: GitHub token was rejected; reading the public repo without it');
+    const token = config.githubToken;
+    const why = response.status === 401 ? 'bad credentials' : 'forbidden (missing repo permission or rate limit)';
+    console.warn(`BotRepo: GitHub token rejected (HTTP ${response.status}, ${why}; ${tokenKind(token)} token, ${token.length} chars); reading the public repo without it`);
     const open = await fetch(
       'https://api.github.com/repos/' + REPO + '/commits?sha=' + BRANCH + '&per_page=' + MAX_COMMITS_PER_RUN,
       {

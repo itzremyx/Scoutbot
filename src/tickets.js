@@ -312,7 +312,7 @@ async function sendAiIntroduction(client, channel, guild, user) {
             makeEmbed(
               'info',
               'Support assistant',
-              `Bonjour <@${user.id}>, un membre de l'équipe support va prendre en charge votre demande de partenariat. Merci de patienter, quelqu'un va revenir vers vous.`
+              `Hello <@${user.id}>, a member of the support team will handle your partnership request. Thank you for waiting, someone will get back to you.`
             ),
           ],
         })
@@ -332,7 +332,7 @@ async function sendAiIntroduction(client, channel, guild, user) {
             makeEmbed(
               'info',
               'Support assistant',
-              `Bonjour <@${user.id}>, votre rapport a été enregistré et un membre de l'équipe va l'examiner. Merci de patienter, quelqu'un va revenir vers vous.`
+              `Hello <@${user.id}>, your report has been recorded and a member of the team will review it. Thank you for waiting, someone will get back to you.`
             ),
           ],
         })
