@@ -13,6 +13,32 @@ const voiceLastAt = new Map(); // same key -> last time voice presence was credi
 const voiceXpAt = new Map(); // same key -> last voice XP award
 const VOICE_XP_COOLDOWN_MS = 60_000;
 const VOICE_MAX_TICK_MS = CHECK_EVERY_MS * 3; // never credit a long gap (restart, host sleep)
+const SAVE_DEBOUNCE_MS = 10_000;
+
+// XP and message counters change on every message and voice tick. Saving the whole store
+// synchronously each time stalled the event loop on busy servers, so those writes are batched
+// and flushed by the scheduler (or this short timer). Level-ups and config edits still save now.
+let dirty = false;
+let saveTimer = null;
+
+function flush() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (!dirty) return;
+  dirty = false;
+  store.save();
+}
+
+function markDirty() {
+  dirty = true;
+  if (saveTimer) return;
+  saveTimer = setTimeout(flush, SAVE_DEBOUNCE_MS);
+  saveTimer.unref?.();
+}
+
+process.once('exit', flush);
 
 // Levels live on the guild record in store.json, so XP, ranks and pending deletions survive restarts.
 function levelsConfig(guildId) {
@@ -100,14 +126,14 @@ async function handleMessage(message) {
   const key = `${message.guild.id}:${message.author.id}`;
   const now = Date.now();
   if (now - (lastXpAt.get(key) ?? 0) < COOLDOWN_MS) {
-    store.save();
+    markDirty();
     return;
   }
   lastXpAt.set(key, now);
 
   const before = levelFor(user.xp);
   user.xp += XP_MIN + Math.floor(Math.random() * (XP_MAX - XP_MIN + 1));
-  store.save();
+  markDirty();
 
   const after = levelFor(user.xp);
   if (after > before) await announceLevelUp(message.channel, message.author, after, cfg, message.guild.id);
@@ -159,7 +185,7 @@ async function creditVoice(client, now = Date.now()) {
     voiceLastAt.delete(key);
     voiceXpAt.delete(key);
   }
-  if (changed) store.save();
+  if (changed) markDirty();
 
   for (const up of levelUps) {
     const channel = up.guild.systemChannelId
@@ -174,6 +200,7 @@ async function creditVoice(client, now = Date.now()) {
 // was offline, and credits voice XP on the same 5s beat.
 function startScheduler(client) {
   const sweep = async () => {
+    flush();
     const now = Date.now();
     for (const guild of client.guilds.cache.values()) {
       const cfg = store.data.guilds[guild.id]?.levels;

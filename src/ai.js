@@ -6,6 +6,8 @@ const health = require('./health');
 const { SCOUTCODE, SUPPORT_FOCUS } = require('./knowledge');
 
 const MAX_HISTORY = 20; // messages kept per channel (about 10 exchanges)
+// The ScoutCode knowledge base is static; format it once instead of rebuilding it on every call.
+const SCOUTCODE_LINES = SCOUTCODE.map((fact) => `- ${fact}`);
 
 const EXTRACT_PROMPT = [
   'You extract long-term memory notes about a Discord user from one chat exchange.',
@@ -90,7 +92,7 @@ function systemPrompt(botName, speaker, userId, guildId) {
     'If you are not sure of an answer or do not know it, say so plainly instead of guessing. Never invent facts about the user, the server or the outside world.',
     ...SUPPORT_FOCUS,
     'What you know about ScoutCode:',
-    ...SCOUTCODE.map((fact) => `- ${fact}`),
+    ...SCOUTCODE_LINES,
   ];
 
   // Server knowledge base entries (admin-managed, injected into every prompt in this guild).
