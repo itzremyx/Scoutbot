@@ -4,6 +4,7 @@ const memory = require('./memory');
 const config = require('./config');
 const { splitText, makeEmbed, fail, answerPayload, feedbackPayload } = require('./utils');
 const snipe = require('./snipe');
+const link = require('./commands/link');
 const store = require('./storage');
 
 // Phrases that usually mean the admin wants a standing rule kept, not a one-off question.
@@ -141,6 +142,58 @@ function register(client) {
         await message.channel.send({ embeds: [embed] }).catch(() => {});
         return;
       }
+      if (cmd.toLowerCase() === 'link') {
+        const code = args[0]?.trim();
+        if (!code) {
+          await message.reply('Usage: `-link <code>` (6-character code from your ScoutCode account).').catch(() => {});
+          return;
+        }
+        const status = await message.reply('Linking your account…').catch(() => null);
+        const result = await link.linkAccount(code, message.author.id, message.author.tag || message.author.username);
+        if (!result.ok) {
+          const embed = makeEmbed('error', 'Account Linking Failed', result.error);
+          if (status) await status.edit({ embeds: [embed] }).catch(() => {});
+          else await message.reply({ embeds: [embed] }).catch(() => {});
+          return;
+        }
+        const rewardFormatted = `$${Number(result.reward || 0.25).toFixed(2)}`;
+        const embed = makeEmbed(
+          'success',
+          'Account Linked!',
+          `Your Discord account has been successfully linked to ScoutCode account **${result.username}**.
+
+**${rewardFormatted}** has been added to your permanent balance!`
+        );
+        if (status) await status.edit({ content: null, embeds: [embed] }).catch(() => {});
+        else await message.reply({ embeds: [embed] }).catch(() => {});
+        return;
+      }
+    }
+
+    // Text-style shortcut: "/link <code>" typed as a normal message instead of the slash command.
+    if (/^\/link(?:\s|$)/i.test(raw)) {
+      const code = raw.replace(/^\/link/i, '').trim();
+      if (!code) {
+        await message.reply('Usage: `/link <code>` (6-character code from your ScoutCode account).').catch(() => {});
+        return;
+      }
+      const status = await message.reply('Linking your account…').catch(() => null);
+      const result = await link.linkAccount(code, message.author.id, message.author.tag || message.author.username);
+      if (!result.ok) {
+        const embed = makeEmbed('error', 'Account Linking Failed', result.error);
+        if (status) await status.edit({ embeds: [embed] }).catch(() => {});
+        else await message.reply({ embeds: [embed] }).catch(() => {});
+        return;
+      }
+      const rewardFormatted = `$${Number(result.reward || 0.25).toFixed(2)}`;
+      const embed = makeEmbed(
+        'success',
+        'Account Linked!',
+        `Your Discord account has been successfully linked to ScoutCode account **${result.username}**.\n\n**${rewardFormatted}** has been added to your permanent balance!`
+      );
+      if (status) await status.edit({ content: null, embeds: [embed] }).catch(() => {});
+      else await message.reply({ embeds: [embed] }).catch(() => {});
+      return;
     }
 
     // Banned members cannot run slash commands in the server, so a DM starting with
