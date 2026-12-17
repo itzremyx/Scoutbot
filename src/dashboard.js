@@ -154,8 +154,15 @@ function parseCookies(req) {
   return out;
 }
 
-function sessionCookie() {
-  return `${SESSION_COOKIE}=${encodeURIComponent(createSession())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`;
+function isHttps(req) {
+  if (req.socket?.encrypted) return true;
+  return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+}
+
+function sessionCookie(req) {
+  // Secure is only set over HTTPS so plain-HTTP local access keeps working behind a proxy.
+  const secure = isHttps(req) ? ' Secure;' : '';
+  return `${SESSION_COOKIE}=${encodeURIComponent(createSession())}; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`;
 }
 
 function clearCookie() {
@@ -1873,7 +1880,7 @@ async function route(req, res) {
   if (!sessionOk && pageRequest && url.searchParams.get('token') && bearerOk) {
     const clean = new URL(url.toString());
     clean.searchParams.delete('token');
-    return redirect(res, clean.pathname + clean.search, { 'Set-Cookie': sessionCookie() });
+    return redirect(res, clean.pathname + clean.search, { 'Set-Cookie': sessionCookie(req) });
   }
 
   if (pathname === '/login') {
@@ -1896,7 +1903,7 @@ async function route(req, res) {
         detail: `Signed in from ${ip}.`,
       });
       const next = typeof body.next === 'string' && body.next.startsWith('/') ? body.next : '/';
-      return redirect(res, next, { 'Set-Cookie': sessionCookie() });
+      return redirect(res, next, { 'Set-Cookie': sessionCookie(req) });
     }
   }
 

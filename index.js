@@ -1,4 +1,4 @@
-const STARTED_AT = Date.now();
+const PROCESS_STARTED_AT = Date.now();
 const { MessageFlags, Client, Events, GatewayIntentBits, Partials } = require('discord.js');
 const config = require('./src/config');
 const loader = require('./src/loader');
@@ -123,11 +123,18 @@ client.once(Events.ClientReady, (c) => {
   metrics.startScheduler(c);
   stats.startScheduler();
   weeklyreport.startScheduler(c);
-  console.log(`ScoutBot ready in ${((Date.now() - STARTED_AT) / 1000).toFixed(1)}s`);
-  presence.apply(c).catch((err) => console.error('Presence update failed:', err.message));
+  console.log(`ScoutBot ready in ${((Date.now() - PROCESS_STARTED_AT) / 1000).toFixed(1)}s`);
+  presence.apply(c).catch((err) => {
+    console.error('Presence update failed:', err.message);
+    health.alertOwner('Presence update failed', err.message, { key: 'presence' }).catch(() => {});
+  });
   loader.registerCommands(c, config.mainGuildId)
     .then((count) => console.log(`Registered ${count} slash commands. Global commands can take up to an hour to show up.`))
-    .catch((err) => console.error('Registering slash commands failed:', err.message));
+    .catch((err) => {
+      console.error('Registering slash commands failed:', err.message);
+      // Slash commands silently missing from Discord is easy to miss in the logs, so tell the owner.
+      health.alertOwner('Slash command registration failed', err.message, { key: 'register-commands' }).catch(() => {});
+    });
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -178,7 +185,8 @@ loginPromise.catch(async (err) => {
   // A failed login leaves no client to DM from, so this relies on ALERT_WEBHOOK_URL.
   await health.alertOwner('ScoutBot login failed', err.message, { key: 'login', force: true }).catch(() => {});
   process.exit(1);
-});
+// Absorb any rejection raised inside the handler itself so it never surfaces as unhandled.
+}).catch(() => {});
 
 // Reports crashed never reach the event loop without these: uncaught exceptions,
 // rejected promises and client/rest/shard errors are posted to the bot repo channel.

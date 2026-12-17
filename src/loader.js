@@ -40,7 +40,7 @@ const handleComponent = (interaction) => components.handleComponent(interaction)
 // (guild commands and global commands coexist in the application, which shows duplicates).
 let registeredGuildId = null;
 
-async function registerCommands(client, guildId) {
+async function registerCommands(client, guildId = registeredGuildId) {
   registeredGuildId = guildId || null;
   const payload = commands.map((command) => command.data.toJSON());
   if (registeredGuildId) {
@@ -73,12 +73,14 @@ async function reload(client) {
     const nextComponents = require('./components');
     commands = nextCommands;
     components = nextComponents;
+    // Register inside the try so a Discord failure also restores the previous commands: otherwise
+    // findCommand() would serve commands that were never registered on Discord.
+    return await registerCommands(client);
   } catch (err) {
     commands = previous.commands;
     components = previous.components;
     throw err;
   }
-  return registerCommands(client);
 }
 
 module.exports = { init, findCommand, allCommands, commandCount, handleComponent, registerCommands, reload };
