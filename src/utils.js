@@ -87,14 +87,21 @@ async function dmUser(user, embed) {
   await user.send({ embeds: [embed] }).catch(() => {});
 }
 
+// Resolved once and reused: calling client.application.fetch() on every ownerOnly command
+// added a live REST round-trip before acknowledgement, which made slow commands time out.
+let ownerCache = null;
+
 // True if the user owns the Discord application (or is a member of its owning team).
 async function isBotOwner(client, userId) {
   if (String(userId) === String(require('./config').owner.id)) return true;
-  const app = await client.application.fetch();
-  const owner = app.owner;
-  if (!owner) return false;
-  if (owner instanceof Team) return owner.members.has(userId);
-  return owner.id === userId;
+  if (!ownerCache) {
+    let app = client.application;
+    if (!app?.owner) app = await client.application?.fetch?.().catch(() => null);
+    const owner = app?.owner;
+    if (!owner) return false;
+    ownerCache = owner instanceof Team ? { team: new Set(owner.members.keys()) } : { id: owner.id };
+  }
+  return ownerCache.team ? ownerCache.team.has(userId) : ownerCache.id === userId;
 }
 
 function formatDuration(ms) {
