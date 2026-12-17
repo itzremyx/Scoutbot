@@ -165,8 +165,10 @@ function sessionCookie(req) {
   return `${SESSION_COOKIE}=${encodeURIComponent(createSession())}; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`;
 }
 
-function clearCookie() {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+function clearCookie(req) {
+  // Mirror sessionCookie(): set Secure for HTTPS so the clearing cookie matches the one stamped.
+  const secure = isHttps(req) ? ' Secure;' : '';
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=0`;
 }
 
 function clientIp(req) {
@@ -1908,7 +1910,7 @@ async function route(req, res) {
   }
 
   if (pathname === '/logout') {
-    return redirect(res, '/login', { 'Set-Cookie': clearCookie() });
+    return redirect(res, '/login', { 'Set-Cookie': clearCookie(req) });
   }
 
   if (!sessionOk && !bearerOk) {

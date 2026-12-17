@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Collection } = require('discord.js');
+const config = require('./config');
 
 const SRC_DIR = __dirname;
 const COMMAND_DIR = path.join(SRC_DIR, 'commands');
@@ -40,7 +41,7 @@ const handleComponent = (interaction) => components.handleComponent(interaction)
 // (guild commands and global commands coexist in the application, which shows duplicates).
 let registeredGuildId = null;
 
-async function registerCommands(client, guildId = registeredGuildId) {
+async function registerCommands(client, guildId = registeredGuildId || config.mainGuildId) {
   registeredGuildId = guildId || null;
   const payload = commands.map((command) => command.data.toJSON());
   if (registeredGuildId) {
