@@ -1,3 +1,4 @@
+const STARTED_AT = Date.now();
 const { MessageFlags, Client, Events, GatewayIntentBits, Partials } = require('discord.js');
 const config = require('./src/config');
 const loader = require('./src/loader');
@@ -48,10 +49,6 @@ if (!config.token) {
 
 console.log(`ScoutBot build ${build.label()}`);
 
-// Idempotent store migrations (re-created dev channels, commit cursor rewind). Runs before
-// the first botrepo tick so the gap is already visible on the very first check.
-if (migrate.migrate()) console.log('Store migrations applied');
-
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -75,7 +72,6 @@ const client = new Client({
   partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
 });
 
-loader.init();
 logs.register(client);
 levels.register(client);
 chat.register(client);
@@ -110,11 +106,11 @@ function friendlyError(err) {
   return err.message || 'Something went wrong.';
 }
 
-client.once(Events.ClientReady, async (c) => {
+client.once(Events.ClientReady, (c) => {
   console.log(`Logged in as ${c.user.tag}`);
-  await presence.apply(c);
-  const count = await loader.registerCommands(c, config.mainGuildId);
-  console.log(`Registered ${count} slash commands. Global commands can take up to an hour to show up.`);
+  // Start everything local first so a slow Discord call (presence, command registration) does
+  // not hold up the schedulers or the dashboard.
+  dashboard.start(c);
   giveaways.startScheduler(c);
   levels.startScheduler(c);
   reminders.startScheduler(c);
@@ -127,7 +123,11 @@ client.once(Events.ClientReady, async (c) => {
   metrics.startScheduler(c);
   stats.startScheduler();
   weeklyreport.startScheduler(c);
-  dashboard.start(c);
+  console.log(`ScoutBot ready in ${((Date.now() - STARTED_AT) / 1000).toFixed(1)}s`);
+  presence.apply(c).catch((err) => console.error('Presence update failed:', err.message));
+  loader.registerCommands(c, config.mainGuildId)
+    .then((count) => console.log(`Registered ${count} slash commands. Global commands can take up to an hour to show up.`))
+    .catch((err) => console.error('Registering slash commands failed:', err.message));
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -162,8 +162,18 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
+// Start the Discord handshake before loading the slash command files so the network wait and
+// the synchronous file loading overlap instead of adding up. The sync init finishes before any
+// gateway event can be dispatched, so listeners always see the loaded commands.
+const loginPromise = client.login(config.token);
+
+// Idempotent store migrations (re-created dev channels, commit cursor rewind). Runs before
+// the first botrepo tick so the gap is already visible on the very first check.
+if (migrate.migrate()) console.log('Store migrations applied');
+loader.init();
+
 // Chat replies (mentions in servers, plain conversation in DMs) live in src/chat.js.
-client.login(config.token).catch(async (err) => {
+loginPromise.catch(async (err) => {
   console.error('Login failed:', err.message);
   // A failed login leaves no client to DM from, so this relies on ALERT_WEBHOOK_URL.
   await health.alertOwner('ScoutBot login failed', err.message, { key: 'login', force: true }).catch(() => {});
