@@ -39,6 +39,8 @@ module.exports = {
   data: new SlashCommandBuilder().setName('debug').setDescription('Show safe bot diagnostics (bot owner only)'),
 
   async execute(interaction) {
+    // Acknowledge first: the live GitHub check can take longer than Discord's 3s window.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const memory = process.memoryUsage();
     const status = budget.status();
     const github = await githubTokenStatus(config.githubToken);
@@ -61,6 +63,6 @@ module.exports = {
         { name: 'Counters', value: `${status.callsToday} calls, ${status.imageCallsToday} images, ${status.tokensToday.toLocaleString('en-US')} tokens today`, inline: false },
         { name: 'Store', value: `${Object.keys(store.data.guilds).length} guild records, ${Object.keys(store.data.users).length} users`, inline: false },
       );
-    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    return interaction.editReply({ embeds: [embed] });
   },
 };
