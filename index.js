@@ -39,11 +39,14 @@ const counting = require('./src/counting');
 const suggestionClose = require('./src/suggestionClose');
 const mark = require('./src/mark');
 const { fail, isBotOwner, makeEmbed, sendLog } = require('./src/utils');
+const build = require('./src/build');
 
 if (!config.token) {
   console.error('Missing DISCORD_TOKEN. Copy .env.example to .env and fill it in.');
   process.exit(1);
 }
+
+console.log(`ScoutBot build ${build.label()}`);
 
 // Idempotent store migrations (re-created dev channels, commit cursor rewind). Runs before
 // the first botrepo tick so the gap is already visible on the very first check.

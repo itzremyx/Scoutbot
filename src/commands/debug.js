@@ -6,6 +6,7 @@ const loader = require('../loader');
 const store = require('../storage');
 const presence = require('../presence');
 const { formatDuration, makeEmbed } = require('../utils');
+const build = require('../build');
 
 // Checks the token against GitHub live without revealing it, so a bad or incomplete value
 // shows up directly in /debug instead of only in the logs.
@@ -46,6 +47,7 @@ module.exports = {
     const github = await githubTokenStatus(config.githubToken);
     const embed = makeEmbed('info', 'ScoutBot diagnostics', 'Sensitive values are intentionally hidden.')
       .addFields(
+        { name: 'Build', value: build.label(), inline: true },
         { name: 'Owner ID', value: config.owner.id, inline: true },
         { name: 'Commands', value: String(loader.commandCount()), inline: true },
         { name: 'Uptime', value: formatDuration(process.uptime() * 1000), inline: true },
