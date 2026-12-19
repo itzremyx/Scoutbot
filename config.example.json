@@ -14,6 +14,7 @@
   "siteUrl": "",
   "supportUserId": "",
   "ticketInactiveHours": 92,
+  "ticketInactiveNoticeHours": 12,
   "channels": {
     "ai": "PUT_CHANNEL_ID_HERE",
     "updates": "PUT_CHANNEL_ID_HERE",
@@ -48,8 +49,8 @@
     "pollSeconds": 60,
     "services": [
       { "key": "endpoint", "label": "Endpoint", "channelId": "PUT_CHANNEL_ID_HERE", "url": "https://scoutcode.dev/v1/models", "useAiKey": true },
-      { "key": "desktop", "label": "Desktop", "channelId": "PUT_CHANNEL_ID_HERE", "url": "" },
-      { "key": "mobile", "label": "Mobile", "channelId": "PUT_CHANNEL_ID_HERE", "url": "" }
+      { "key": "applications", "label": "Applications", "channelId": "PUT_CHANNEL_ID_HERE", "state": "up" },
+      { "key": "website", "label": "Website", "channelId": "PUT_CHANNEL_ID_HERE", "url": "https://scoutcode.dev/" }
     ]
   },
   "alerts": { "webhookUrl": "", "healthcheckUrl": "" },

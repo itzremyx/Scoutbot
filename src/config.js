@@ -147,6 +147,9 @@ function buildConfig() {
     // Hours of inactivity before an open ticket is closed automatically (also editable live from
     // the dashboard, which stores its own value on the guild record).
     ticketInactiveHours: envNumber('TICKET_INACTIVE_HOURS', Number(file.ticketInactiveHours) || 92),
+    // Hours before the automatic close when a "closing soon" notice is posted in the ticket.
+    // 0 disables the notice. Also editable live from the dashboard.
+    ticketInactiveNoticeHours: envNumber('TICKET_INACTIVE_NOTICE_HOURS', file.ticketInactiveNoticeHours === undefined ? 12 : Number(file.ticketInactiveNoticeHours)),
     aiChannelId: pick('AI_CHANNEL_ID', file.channels?.ai, '1568689660245450993'),
     updateChannelId: pick('UPDATE_CHANNEL_ID', file.channels?.updates, '1566490353748680814'),
     // Role pinged when a new version is announced in the update channel (empty = no ping).

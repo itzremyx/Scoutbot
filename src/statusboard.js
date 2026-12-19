@@ -142,6 +142,50 @@ async function checkService(service) {
   console.log(`[statusboard] ${service.label || key}: ${next}`);
 }
 
+// One-shot probe used by the /statusboard check command: skips the 3x confirmation and applies
+// the result immediately so the board can be tested without waiting for the next poll.
+async function checkNow() {
+  const results = [];
+  if (!clientRef) return results;
+
+  for (const service of services().filter(isMonitored)) {
+    const key = serviceKey(service);
+    const manual = STATUS_DOT[service.state] ? service.state : null;
+    let status = manual;
+    let detail;
+    if (manual) {
+      detail = 'Pinned manually in config.json';
+    } else {
+      const result = await probe(service);
+      if (!result) continue;
+      status = classify(result);
+      detail = result.reason || `HTTP ${result.status}`;
+    }
+
+    state.set(key, status);
+    const channel = clientRef?.channels?.cache?.get(String(service.channelId));
+    await renameChannel(channel, status);
+    results.push({ key, label: service.label || key, status, detail, url: service.url || null });
+  }
+
+  await updateCategory();
+  return results;
+}
+
+// Current confirmed status of every configured service, used by /status.
+function snapshot() {
+  return services().map((service) => {
+    const key = serviceKey(service);
+    return {
+      key,
+      label: service.label || key,
+      status: state.get(key) || (STATUS_DOT[service.state] ? service.state : 'unknown'),
+      url: service.url || null,
+      channelId: service.channelId || null,
+    };
+  });
+}
+
 // True when the status board already watches the AI endpoint, so the health module should stop
 // posting webhook alerts about it (the dot turns red instead).
 function coversAiEndpoint() {
@@ -167,4 +211,4 @@ function register(client) {
   });
 }
 
-module.exports = { register, coversAiEndpoint, state, detectDegraded, withDot };
+module.exports = { register, coversAiEndpoint, checkNow, snapshot, state, detectDegraded, withDot };

@@ -8,7 +8,11 @@ const AI_PROBE_MS = 15 * 60_000;
 const AI_CONFIRM_TRIES = 3;
 const AI_CONFIRM_DELAY_MS = 10_000;
 const HEARTBEAT_MS = 5 * 60_000;
+// The gateway is checked every minute and must stay down for both the grace period and
+// GATEWAY_CONFIRM_TRIES checks in a row, so a Discord hiccup or a deploy never pages the owner.
+const GATEWAY_CHECK_MS = 60_000;
 const GATEWAY_GRACE_MS = 5 * 60_000;
+const GATEWAY_CONFIRM_TRIES = 3;
 
 const lastAlert = new Map();
 let clientRef = null;
@@ -91,6 +95,8 @@ function register(client) {
 
   let recoveryPending = false;
   let gatewayDownSince = null;
+  let gatewayMisses = 0;
+  let gatewayAlerted = false;
 
   // Repeats the probe until it gets `expectedOk` AI_CONFIRM_TRIES times in a row.
   // Returns the last result when confirmed, or null as soon as the outcome differs.
@@ -117,7 +123,7 @@ function register(client) {
       await alertOwner(
         'AI endpoint recovered',
         `The AI API answers again (${config.ai.baseUrl}). Confirmed by ${AI_CONFIRM_TRIES} successful checks in a row.`,
-        { key: 'ai', force: true },
+        { key: 'ai' },
       );
       return;
     }
@@ -136,16 +142,22 @@ function register(client) {
   const checkGateway = async () => {
     if (client.isReady()) {
       gatewayDownSince = null;
+      gatewayMisses = 0;
+      gatewayAlerted = false;
       return;
     }
     const now = Date.now();
-    if (!gatewayDownSince) {
-      gatewayDownSince = now;
-      return;
-    }
-    if (now - gatewayDownSince >= GATEWAY_GRACE_MS) {
-      await alertOwner('Bot gateway is not ready', `The Discord connection has been down for over ${Math.round(GATEWAY_GRACE_MS / 60_000)} minutes.`, { key: 'gateway' });
-    }
+    if (!gatewayDownSince) gatewayDownSince = now;
+    gatewayMisses += 1;
+    if (gatewayMisses < GATEWAY_CONFIRM_TRIES) return;
+    if (now - gatewayDownSince < GATEWAY_GRACE_MS) return;
+    if (gatewayAlerted) return; // one alert per outage, not one per check
+    gatewayAlerted = true;
+    await alertOwner(
+      'Bot gateway is not ready',
+      `The Discord connection has been down for over ${Math.round(GATEWAY_GRACE_MS / 60_000)} minutes (${gatewayMisses} checks in a row).`,
+      { key: 'gateway' },
+    );
   };
 
   client.once(Events.ClientReady, () => {
@@ -153,9 +165,11 @@ function register(client) {
   });
 
   setInterval(() => {
-    checkGateway().catch(() => {});
     checkAi().catch(() => {});
   }, AI_PROBE_MS);
+  setInterval(() => {
+    checkGateway().catch(() => {});
+  }, GATEWAY_CHECK_MS);
 
   if (config.healthcheckUrl) {
     const beat = () => fetch(config.healthcheckUrl, { signal: AbortSignal.timeout(10_000) }).catch(() => {});

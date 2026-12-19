@@ -43,7 +43,8 @@ ScoutBot commit posts need `View Channel`, `Send Messages` and `Embed Links` in 
 - `/suggest` opens a forum post with votes; staff use `/accept`, `/decline` or `/duplicate` inside it
 - `/transcript search` looks through archived ticket transcripts
 - `/translate` translates text into a chosen language
-- Tickets idle for a configurable delay (92 hours by default, set via `ticketInactiveHours` in `config.json` or the dashboard) close automatically, with the transcript sent to the log channel and the opener. A 1-5 star feedback form follows in DM and the rating is posted to the logs.
+- Tickets idle for a configurable delay (92 hours by default, set via `ticketInactiveHours` in `config.json` or the dashboard) close automatically, with the transcript sent to the log channel and the opener. A configurable advance notice (`ticketInactiveNoticeHours`, 12 hours by default, 0 disables it) is posted in the ticket before it closes. A 1-5 star feedback form follows in DM and the rating is posted to the logs.
+- Live status board: voice channels whose leading 🟢/🟠/🔴 dot tracks service health (Endpoint via the AI API, Applications manually pinned, Website via the site URL) with 3x confirmation before repainting. `/status` shows the current states, `/statusboard check` (owner) probes and repaints immediately. When the board covers the AI endpoint, health webhook/DM alerts for it are suppressed.
 - Anti-nuke watches the audit log for destructive bursts and alerts the owner; alt detection only reports suspicious new accounts to the logs. Both take no punitive action on their own.
 - `/tempban` and `/tempmute` expire automatically (survive restarts); `/punishments` lists them and `/pardon` lifts one early.
 - `/appeal` (or replying to the bot in DM with `appeal <reason>`) sends an appeal to the log channel with Accept/Deny buttons for staff.

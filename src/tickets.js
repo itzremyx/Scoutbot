@@ -118,6 +118,16 @@ function inactiveCloseHours(guildId) {
   return INACTIVE_CLOSE_HOURS_DEFAULT;
 }
 const inactiveCloseMs = (guildId) => inactiveCloseHours(guildId) * 60 * 60 * 1000;
+// A warning is posted in the ticket channel this many hours before the automatic close,
+// once per idle period (a new human message resets it). 0 disables the warning.
+const INACTIVE_NOTICE_HOURS_DEFAULT = 12;
+function inactiveNoticeHours(guildId) {
+  const saved = store.guild(guildId).ticketInactiveNoticeHours;
+  if (saved !== undefined && saved !== null && Number.isFinite(Number(saved)) && Number(saved) >= 0) return Number(saved);
+  const fromConfig = config.ticketInactiveNoticeHours;
+  if (fromConfig !== undefined && fromConfig !== null && Number.isFinite(Number(fromConfig)) && Number(fromConfig) >= 0) return Number(fromConfig);
+  return INACTIVE_NOTICE_HOURS_DEFAULT;
+}
 const TICKET_CHECK_EVERY_MS = 10 * 60 * 1000;
 // Priority and escalation checks need a shorter beat than the inactivity sweep.
 const TICKET_EVAL_EVERY_MS = 60 * 1000;
@@ -145,9 +155,17 @@ function touchTicket(guildId, channelId) {
   const ticket = store.data.guilds[guildId]?.tickets?.[channelId];
   if (!ticket) return;
   const now = Date.now();
-  if (now - lastActivityOf(ticket) < 60_000) return;
-  ticket.lastActivity = now;
-  store.save();
+  let dirty = false;
+  // New activity cancels a pending "closing soon" warning, so it can be sent again later.
+  if (ticket.inactiveWarnedAt) {
+    delete ticket.inactiveWarnedAt;
+    dirty = true;
+  }
+  if (now - lastActivityOf(ticket) >= 60_000) {
+    ticket.lastActivity = now;
+    dirty = true;
+  }
+  if (dirty) store.save();
 }
 
 // Counts any human message in a ticket channel as activity, so an active conversation is
@@ -756,11 +774,15 @@ async function closeInactiveTickets(client) {
     if (!guild) continue;
     const hours = inactiveCloseHours(guildId);
     const threshold = hours * 60 * 60 * 1000;
+    const noticeHours = Math.min(inactiveNoticeHours(guildId), hours);
+    const noticeMs = noticeHours * 60 * 60 * 1000;
 
     for (const channelId of Object.keys(tickets)) {
       const ticket = store.data.guilds[guildId]?.tickets?.[channelId];
       if (!ticket) continue;
-      if (Date.now() - lastActivityOf(ticket) < threshold) continue;
+      const idle = Date.now() - lastActivityOf(ticket);
+      const dueWarning = noticeMs > 0 && !ticket.inactiveWarnedAt && idle >= threshold - noticeMs;
+      if (idle < threshold && !dueWarning) continue;
 
       const channel = await guild.channels.fetch(channelId).catch(() => null);
       if (!channel) {
@@ -768,6 +790,22 @@ async function closeInactiveTickets(client) {
         store.save();
         continue;
       }
+
+      // Not due yet: post the advance notice once, then wait for the real deadline.
+      if (idle < threshold) {
+        const remaining = Math.max(1, Math.ceil((threshold - idle) / 3_600_000));
+        ticket.inactiveWarnedAt = Date.now();
+        store.save();
+        await channel.send({
+          embeds: [makeEmbed(
+            'warn',
+            'Ticket closing soon',
+            `This ticket will close automatically in about ${remaining} hour${remaining === 1 ? '' : 's'} unless someone replies here. Send a message to keep it open.`,
+          )],
+        }).catch((err) => console.error('Ticket warning failed for ' + channelId + ':', err.message));
+        continue;
+      }
+
       const reason = `Automatically closed after ${Math.round(hours)} hours of inactivity.`;
       await closeTicketChannel(client, guild, channel, ticket, client.user, reason)
         .catch((err) => console.error('Auto-close failed for ' + channelId + ':', err.message));

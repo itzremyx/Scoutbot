@@ -424,6 +424,7 @@ function serverDetail() {
       automod: { enabled: g.automod?.enabled ?? false, words: g.automod?.words?.length ?? 0 },
       antiphish: { enabled: g.antiphish?.enabled !== false, timeoutMinutes: g.antiphish?.timeoutMinutes ?? 0 },
       ticketInactiveHours: Number(g.ticketInactiveHours) > 0 ? Number(g.ticketInactiveHours) : config.ticketInactiveHours,
+      ticketInactiveNoticeHours: Number(g.ticketInactiveNoticeHours) >= 0 ? Number(g.ticketInactiveNoticeHours) : config.ticketInactiveNoticeHours,
     },
   };
 }
@@ -1074,7 +1075,7 @@ function renderServer(detail, data) {
         <div class="kv-item"><div class="k">Auto-moderation</div><div class="v">${cfg.automod.enabled ? '<span class="badge ok">on</span>' : '<span class="badge muted">off</span>'} <span class="muted">${cfg.automod.words} blocked word(s)</span></div></div>
         <div class="kv-item"><div class="k">Anti-phishing</div><div class="v">${cfg.antiphish.enabled ? '<span class="badge ok">on</span>' : '<span class="badge muted">off</span>'} <span class="muted">${cfg.antiphish.timeoutMinutes > 0 ? `timeout ${cfg.antiphish.timeoutMinutes}m` : 'delete only'}</span></div></div>
         <div class="kv-item"><div class="k">Ticket feedback</div><div class="v">${fmt(detail.feedbackCount)} rating(s)</div></div>
-        <div class="kv-item"><div class="k">Ticket auto-close</div><div class="v">${fmt(cfg.ticketInactiveHours)}h <span class="muted">of inactivity</span></div></div>
+        <div class="kv-item"><div class="k">Ticket auto-close</div><div class="v">${fmt(cfg.ticketInactiveHours)}h <span class="muted">of inactivity</span>${cfg.ticketInactiveNoticeHours > 0 ? ` · <span class="muted">notice ${fmt(cfg.ticketInactiveNoticeHours)}h before</span>` : ''}</div></div>
       </div></div>
     </div>
 
@@ -1090,6 +1091,7 @@ function renderServer(detail, data) {
             <div class="field"><label>Welcome messages</label><select class="input" name="welcomeEnabled"><option value="true"${cfg.welcome.enabled ? ' selected' : ''}>Enabled</option><option value="false"${cfg.welcome.enabled ? '' : ' selected'}>Disabled</option></select></div>
             <div class="field"><label>Welcome DM</label><select class="input" name="welcomeDm"><option value="true"${cfg.welcome.dmEnabled ? ' selected' : ''}>Enabled</option><option value="false"${cfg.welcome.dmEnabled ? '' : ' selected'}>Disabled</option></select></div>
             <div class="field"><label>Ticket auto-close (hours)</label><input class="input" type="number" min="1" max="720" name="ticketInactiveHours" value="${esc(cfg.ticketInactiveHours)}" placeholder="92"></div>
+            <div class="field"><label>Close notice (hours before)</label><input class="input" type="number" min="0" max="168" name="ticketInactiveNoticeHours" value="${esc(cfg.ticketInactiveNoticeHours)}" placeholder="12"></div>
           </div>
           <div class="actions"><div class="state">Leave a channel ID empty to unset it. Auto-moderation and anti-phishing are on the Security page.</div><button class="btn" type="submit">Save configuration</button></div>
         </form>
@@ -2027,9 +2029,20 @@ async function route(req, res) {
       ticketInactiveHours = Math.round(ticketInactiveHours);
     }
 
+    const rawNotice = body.ticketInactiveNoticeHours;
+    let ticketInactiveNoticeHours = null;
+    if (rawNotice !== undefined && String(rawNotice).trim() !== '') {
+      ticketInactiveNoticeHours = Number(rawNotice);
+      if (!Number.isFinite(ticketInactiveNoticeHours) || ticketInactiveNoticeHours < 0 || ticketInactiveNoticeHours > 168) {
+        return send(res, 400, JSON.stringify({ ok: false, message: 'Close notice must be between 0 and 168 hours.' }), 'application/json; charset=utf-8');
+      }
+      ticketInactiveNoticeHours = Math.round(ticketInactiveNoticeHours);
+    }
+
     const settings = store.guild(config.mainGuildId);
     settings.logChannelId = logChannelId;
     if (ticketInactiveHours) settings.ticketInactiveHours = ticketInactiveHours;
+    if (ticketInactiveNoticeHours !== null) settings.ticketInactiveNoticeHours = ticketInactiveNoticeHours;
     if (aiChannelId) store.data.settings.aiChannelId = aiChannelId;
     else delete store.data.settings.aiChannelId;
 
