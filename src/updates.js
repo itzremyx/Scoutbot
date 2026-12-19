@@ -153,7 +153,7 @@ function releaseEmbed(log) {
 
 // Returns true only when the message was really sent, so the caller retries instead of silently losing a
 // post. Every outcome is logged: an empty channel should never be a mystery.
-async function postTo(client, channelId, embed) {
+async function postTo(client, channelId, embed, content) {
   if (!channelId) {
     console.error('Updates: no channel id configured');
     return false;
@@ -167,7 +167,12 @@ async function postTo(client, channelId, embed) {
     console.error(`Updates: channel ${channelId} is missing or is not a text channel`);
     return false;
   }
-  const sent = await channel.send({ embeds: [embed] }).catch((err) => {
+  const payload = { embeds: [embed] };
+  if (content) {
+    payload.content = content;
+    payload.allowedMentions = { roles: [config.updatePingRoleId] };
+  }
+  const sent = await channel.send(payload).catch((err) => {
     console.error(`Updates: sending "${title}" to ${channelId} failed: ${err.message}`);
     return null;
   });
@@ -216,7 +221,8 @@ async function checkOnce(client) {
 
   // A new version in CHANGELOG.md goes to the update channel, once per version.
   if (log && log.version !== s.lastChangelog) {
-    const ok = await postTo(client, config.updateChannelId, releaseEmbed(log));
+    const content = config.updatePingRoleId ? `<@&${config.updatePingRoleId}>` : undefined;
+    const ok = await postTo(client, config.updateChannelId, releaseEmbed(log), content);
     if (ok) {
       s.lastChangelog = log.version;
       store.save();
