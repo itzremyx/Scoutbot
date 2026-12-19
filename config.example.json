@@ -13,6 +13,7 @@
   "githubRepo": "itzremyx/Scoutbot",
   "siteUrl": "",
   "supportUserId": "",
+  "ticketInactiveHours": 92,
   "channels": {
     "ai": "PUT_CHANNEL_ID_HERE",
     "updates": "PUT_CHANNEL_ID_HERE",
@@ -41,6 +42,16 @@
     "cooldownSeconds": 5
   },
   "dashboard": { "port": 3000, "token": "" },
+  "statusBoard": {
+    "enabled": true,
+    "categoryId": "",
+    "pollSeconds": 60,
+    "services": [
+      { "key": "endpoint", "label": "Endpoint", "channelId": "PUT_CHANNEL_ID_HERE", "url": "https://scoutcode.dev/v1/models", "useAiKey": true },
+      { "key": "desktop", "label": "Desktop", "channelId": "PUT_CHANNEL_ID_HERE", "url": "" },
+      { "key": "mobile", "label": "Mobile", "channelId": "PUT_CHANNEL_ID_HERE", "url": "" }
+    ]
+  },
   "alerts": { "webhookUrl": "", "healthcheckUrl": "" },
   "ticketWebhook": { "url": "", "secret": "" },
   "radio": {

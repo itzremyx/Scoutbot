@@ -27,7 +27,7 @@ function migrate() {
     }
   }
 
-  // Tickets opened before inactivity tracking have no lastActivity. Give them a fresh 48-hour
+  // Tickets opened before inactivity tracking have no lastActivity. Give them a fresh inactivity window
   // window from this boot instead of closing them immediately because createdAt is old.
   for (const guild of Object.values(store.data.guilds)) {
     for (const ticket of Object.values(guild?.tickets ?? {})) {

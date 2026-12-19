@@ -3,6 +3,10 @@ const config = require('./config');
 
 const ALERT_THROTTLE_MS = 30 * 60_000;
 const AI_PROBE_MS = 15 * 60_000;
+// The endpoint must give the same verdict this many times in a row before any alert is sent,
+// so a single timeout (or a single lucky reply) does not page the webhook.
+const AI_CONFIRM_TRIES = 3;
+const AI_CONFIRM_DELAY_MS = 10_000;
 const HEARTBEAT_MS = 5 * 60_000;
 const GATEWAY_GRACE_MS = 5 * 60_000;
 
@@ -85,28 +89,46 @@ async function probeAi() {
 function register(client) {
   clientRef = client;
 
-  let aiFailures = 0;
   let recoveryPending = false;
   let gatewayDownSince = null;
 
+  // Repeats the probe until it gets `expectedOk` AI_CONFIRM_TRIES times in a row.
+  // Returns the last result when confirmed, or null as soon as the outcome differs.
+  const confirmAi = async (expectedOk) => {
+    let last = null;
+    for (let i = 0; i < AI_CONFIRM_TRIES; i++) {
+      last = await probeAi();
+      if (last.ok !== expectedOk) return null;
+      if (i < AI_CONFIRM_TRIES - 1) await new Promise((resolve) => setTimeout(resolve, AI_CONFIRM_DELAY_MS));
+    }
+    return last;
+  };
+
   const checkAi = async () => {
     if (!client.isReady()) return;
+    // When the status board watches the endpoint, it repaints the dot instead of posting alerts.
+    if (require('./statusboard').coversAiEndpoint()) return;
     const probe = await probeAi();
     if (probe.ok) {
-      if (recoveryPending) {
-        recoveryPending = false;
-        await alertOwner('AI endpoint recovered', `The AI API answers again (${config.ai.baseUrl}).`, { key: 'ai', force: true });
-      }
-      aiFailures = 0;
+      if (!recoveryPending) return;
+      const confirmed = await confirmAi(true);
+      if (!confirmed) return;
+      recoveryPending = false;
+      await alertOwner(
+        'AI endpoint recovered',
+        `The AI API answers again (${config.ai.baseUrl}). Confirmed by ${AI_CONFIRM_TRIES} successful checks in a row.`,
+        { key: 'ai', force: true },
+      );
       return;
     }
 
-    aiFailures += 1;
-    if (aiFailures < 2) return; // ignore a single blip
+    const confirmed = await confirmAi(false);
+    if (!confirmed) return;
     recoveryPending = true;
+    const span = Math.round(((AI_CONFIRM_TRIES - 1) * AI_CONFIRM_DELAY_MS) / 1000);
     await alertOwner(
-      probe.auth ? 'AI authentication failed' : 'AI endpoint unreachable',
-      `${probe.reason}\n\nEndpoint: ${config.ai.baseUrl}`,
+      confirmed.auth ? 'AI authentication failed' : 'AI endpoint unreachable',
+      `${confirmed.reason}\n\nFailed ${AI_CONFIRM_TRIES} checks in a row over ${span}s.\n\nEndpoint: ${config.ai.baseUrl}`,
       { key: 'ai' },
     );
   };

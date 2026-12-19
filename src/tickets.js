@@ -107,9 +107,19 @@ async function getTicketCategory(guild) {
 const MAX_TICKETS_PER_CATEGORY = 3;
 
 // A ticket with no message for this long is closed automatically (with a transcript).
-const INACTIVE_CLOSE_MS = 48 * 60 * 60 * 1000;
+// Configurable via config.json (`ticketInactiveHours`) or the dashboard; the dashboard value
+// is stored on the guild record so it applies immediately. Defaults to 92 hours.
+const INACTIVE_CLOSE_HOURS_DEFAULT = 92;
+function inactiveCloseHours(guildId) {
+  const saved = Number(store.guild(guildId).ticketInactiveHours);
+  if (Number.isFinite(saved) && saved > 0) return saved;
+  const fromConfig = Number(config.ticketInactiveHours);
+  if (Number.isFinite(fromConfig) && fromConfig > 0) return fromConfig;
+  return INACTIVE_CLOSE_HOURS_DEFAULT;
+}
+const inactiveCloseMs = (guildId) => inactiveCloseHours(guildId) * 60 * 60 * 1000;
 const TICKET_CHECK_EVERY_MS = 10 * 60 * 1000;
-// Priority and escalation checks need a shorter beat than the 48-hour inactivity sweep.
+// Priority and escalation checks need a shorter beat than the inactivity sweep.
 const TICKET_EVAL_EVERY_MS = 60 * 1000;
 // Guards against two close paths (button + scheduler) racing on the same channel.
 const closing = new Set();
@@ -141,7 +151,7 @@ function touchTicket(guildId, channelId) {
 }
 
 // Counts any human message in a ticket channel as activity, so an active conversation is
-// never closed by the 48-hour timer.
+// never closed by the inactivity timer.
 function register(client) {
   client.on(Events.MessageCreate, (message) => {
     if (!message.guild || message.author?.bot) return;
@@ -735,19 +745,22 @@ async function closeTicket(interaction) {
   await closeTicketChannel(guild.client, guild, channel, ticket, user);
 }
 
-// Closes every ticket with no message for INACTIVE_CLOSE_MS, including tickets that were idle
-// while the bot was offline. The channel, transcript and DM flow is identical to a manual close.
+// Closes every ticket with no message for the configured inactivity delay, including tickets
+// that were idle while the bot was offline. The channel, transcript and DM flow is identical to
+// a manual close.
 async function closeInactiveTickets(client) {
   for (const [guildId, data] of Object.entries(store.data.guilds)) {
     const tickets = data?.tickets ?? {};
     if (!Object.keys(tickets).length) continue;
     const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!guild) continue;
+    const hours = inactiveCloseHours(guildId);
+    const threshold = hours * 60 * 60 * 1000;
 
     for (const channelId of Object.keys(tickets)) {
       const ticket = store.data.guilds[guildId]?.tickets?.[channelId];
       if (!ticket) continue;
-      if (Date.now() - lastActivityOf(ticket) < INACTIVE_CLOSE_MS) continue;
+      if (Date.now() - lastActivityOf(ticket) < threshold) continue;
 
       const channel = await guild.channels.fetch(channelId).catch(() => null);
       if (!channel) {
@@ -755,7 +768,7 @@ async function closeInactiveTickets(client) {
         store.save();
         continue;
       }
-      const reason = `Automatically closed after ${Math.round(INACTIVE_CLOSE_MS / 3_600_000)} hours of inactivity.`;
+      const reason = `Automatically closed after ${Math.round(hours)} hours of inactivity.`;
       await closeTicketChannel(client, guild, channel, ticket, client.user, reason)
         .catch((err) => console.error('Auto-close failed for ' + channelId + ':', err.message));
     }
@@ -853,7 +866,8 @@ async function handleTicketFeedback(interaction) {
 module.exports = {
   TICKET_TYPES,
   MAX_TICKETS_PER_CATEGORY,
-  INACTIVE_CLOSE_MS,
+  inactiveCloseMs,
+  inactiveCloseHours,
   buildPanel,
   openTickets,
   createTicket,

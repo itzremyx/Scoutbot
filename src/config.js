@@ -101,6 +101,14 @@ function buildConfig() {
     // (GitHub, Trello, Notion, Zapier...) can archive the ticket.
     ticketWebhookUrl: pick('TICKET_WEBHOOK_URL', file.ticketWebhook?.url, ''),
     ticketWebhookSecret: cleanSecret(pick('TICKET_WEBHOOK_SECRET', secrets.ticketWebhookSecret || file.ticketWebhook?.secret)),
+    // Live status board: one voice channel per service whose leading 🟢/🔴 is repainted when the
+    // service goes down or comes back. The category dot turns red if any service is down.
+    statusBoard: {
+      enabled: pickBool('STATUS_BOARD_ENABLED', file.statusBoard?.enabled, true),
+      categoryId: pick('STATUS_BOARD_CATEGORY_ID', file.statusBoard?.categoryId, ''),
+      pollSeconds: envNumber('STATUS_BOARD_POLL_SECONDS', Number(file.statusBoard?.pollSeconds) || 60),
+      services: Array.isArray(file.statusBoard?.services) ? file.statusBoard.services : [],
+    },
     // Minimal read-only status dashboard. Disabled unless a token is set.
     // DASHBOARD_PORT wins; otherwise fall back to the panel's allocated PORT (Enzonic exports
     // SERVER_PORT as PORT), so the page is reachable through the server's public allocation.
@@ -136,6 +144,9 @@ function buildConfig() {
       dailyTokenLimit: envNumber('AI_DAILY_TOKEN_LIMIT', Number(file.ai?.dailyTokenLimit) || 1_000_000),
       cooldownSeconds: envNumber('AI_COOLDOWN_SECONDS', Number(file.ai?.cooldownSeconds) || 5),
     },
+    // Hours of inactivity before an open ticket is closed automatically (also editable live from
+    // the dashboard, which stores its own value on the guild record).
+    ticketInactiveHours: envNumber('TICKET_INACTIVE_HOURS', Number(file.ticketInactiveHours) || 92),
     aiChannelId: pick('AI_CHANNEL_ID', file.channels?.ai, '1568689660245450993'),
     updateChannelId: pick('UPDATE_CHANNEL_ID', file.channels?.updates, '1566490353748680814'),
     // Role pinged when a new version is announced in the update channel (empty = no ping).

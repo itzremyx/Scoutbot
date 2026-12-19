@@ -423,6 +423,7 @@ function serverDetail() {
       welcome: { enabled: g.welcome?.enabled ?? false, channelId: g.welcome?.channelId ?? null, dmEnabled: g.welcome?.dmEnabled !== false },
       automod: { enabled: g.automod?.enabled ?? false, words: g.automod?.words?.length ?? 0 },
       antiphish: { enabled: g.antiphish?.enabled !== false, timeoutMinutes: g.antiphish?.timeoutMinutes ?? 0 },
+      ticketInactiveHours: Number(g.ticketInactiveHours) > 0 ? Number(g.ticketInactiveHours) : config.ticketInactiveHours,
     },
   };
 }
@@ -1073,6 +1074,7 @@ function renderServer(detail, data) {
         <div class="kv-item"><div class="k">Auto-moderation</div><div class="v">${cfg.automod.enabled ? '<span class="badge ok">on</span>' : '<span class="badge muted">off</span>'} <span class="muted">${cfg.automod.words} blocked word(s)</span></div></div>
         <div class="kv-item"><div class="k">Anti-phishing</div><div class="v">${cfg.antiphish.enabled ? '<span class="badge ok">on</span>' : '<span class="badge muted">off</span>'} <span class="muted">${cfg.antiphish.timeoutMinutes > 0 ? `timeout ${cfg.antiphish.timeoutMinutes}m` : 'delete only'}</span></div></div>
         <div class="kv-item"><div class="k">Ticket feedback</div><div class="v">${fmt(detail.feedbackCount)} rating(s)</div></div>
+        <div class="kv-item"><div class="k">Ticket auto-close</div><div class="v">${fmt(cfg.ticketInactiveHours)}h <span class="muted">of inactivity</span></div></div>
       </div></div>
     </div>
 
@@ -1087,6 +1089,7 @@ function renderServer(detail, data) {
             <div class="field"><label>Welcome channel ID</label><input class="input" name="welcomeChannelId" list="channel-ids" value="${esc(cfg.welcome.channelId ?? '')}" placeholder="Channel ID"></div>
             <div class="field"><label>Welcome messages</label><select class="input" name="welcomeEnabled"><option value="true"${cfg.welcome.enabled ? ' selected' : ''}>Enabled</option><option value="false"${cfg.welcome.enabled ? '' : ' selected'}>Disabled</option></select></div>
             <div class="field"><label>Welcome DM</label><select class="input" name="welcomeDm"><option value="true"${cfg.welcome.dmEnabled ? ' selected' : ''}>Enabled</option><option value="false"${cfg.welcome.dmEnabled ? '' : ' selected'}>Disabled</option></select></div>
+            <div class="field"><label>Ticket auto-close (hours)</label><input class="input" type="number" min="1" max="720" name="ticketInactiveHours" value="${esc(cfg.ticketInactiveHours)}" placeholder="92"></div>
           </div>
           <div class="actions"><div class="state">Leave a channel ID empty to unset it. Auto-moderation and anti-phishing are on the Security page.</div><button class="btn" type="submit">Save configuration</button></div>
         </form>
@@ -2014,8 +2017,19 @@ async function route(req, res) {
       return send(res, 400, JSON.stringify({ ok: false, message: 'Unknown channel ID. Pick a channel from this server.' }), 'application/json; charset=utf-8');
     }
 
+    const rawHours = body.ticketInactiveHours;
+    let ticketInactiveHours = null;
+    if (rawHours !== undefined && String(rawHours).trim() !== '') {
+      ticketInactiveHours = Number(rawHours);
+      if (!Number.isFinite(ticketInactiveHours) || ticketInactiveHours < 1 || ticketInactiveHours > 720) {
+        return send(res, 400, JSON.stringify({ ok: false, message: 'Ticket auto-close must be between 1 and 720 hours.' }), 'application/json; charset=utf-8');
+      }
+      ticketInactiveHours = Math.round(ticketInactiveHours);
+    }
+
     const settings = store.guild(config.mainGuildId);
     settings.logChannelId = logChannelId;
+    if (ticketInactiveHours) settings.ticketInactiveHours = ticketInactiveHours;
     if (aiChannelId) store.data.settings.aiChannelId = aiChannelId;
     else delete store.data.settings.aiChannelId;
 
@@ -2028,7 +2042,7 @@ async function route(req, res) {
     activity.record(config.mainGuildId, {
       kind: 'control',
       title: 'Server configuration updated',
-      detail: 'Log channel, AI channel and welcome settings changed from the dashboard.',
+      detail: 'Log channel, AI channel, welcome settings and ticket auto-close delay changed from the dashboard.',
     });
     return send(res, 200, JSON.stringify({ ok: true, message: 'Configuration saved.' }), 'application/json; charset=utf-8');
   }
