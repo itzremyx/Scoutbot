@@ -1,0 +1,52 @@
+{
+  "secrets": {
+    "discordToken": "",
+    "aiApiKey": "",
+    "aiImageApiKey": "",
+    "discordBotSecret": "",
+    "githubToken": "",
+    "dashboardToken": "",
+    "ticketWebhookSecret": ""
+  },
+  "owner": { "name": "Gentra", "id": "PUT_BOT_OWNER_ID_HERE" },
+  "mainGuildId": "PUT_MAIN_GUILD_ID_HERE",
+  "githubRepo": "itzremyx/Scoutbot",
+  "siteUrl": "",
+  "supportUserId": "",
+  "channels": {
+    "ai": "PUT_CHANNEL_ID_HERE",
+    "updates": "PUT_CHANNEL_ID_HERE",
+    "changelog": "PUT_CHANNEL_ID_HERE",
+    "botRepo": "PUT_CHANNEL_ID_HERE",
+    "suggestions": "PUT_CHANNEL_ID_HERE"
+  },
+  "roles": {
+    "autoRole": "",
+    "updatePing": "",
+    "support": ["PUT_ROLE_ID_HERE"],
+    "suggestionStaff": ["PUT_ROLE_ID_HERE"]
+  },
+  "ai": {
+    "baseUrl": "https://scoutcode.dev/v1",
+    "imageBaseUrl": "https://scoutcode.dev/v1",
+    "model": "minimax-m3.1-flash",
+    "fallbackModel": "nemotron-3.5-super-vl",
+    "visionModel": "auto",
+    "reasoningEffort": "medium",
+    "imageModel": "gpt-5-mini-image",
+    "imageEndpoint": "/images/generations",
+    "imageDailyLimit": 50,
+    "imagePerUserLimit": 2,
+    "dailyTokenLimit": 1000000,
+    "cooldownSeconds": 5
+  },
+  "dashboard": { "port": 3000, "token": "" },
+  "alerts": { "webhookUrl": "", "healthcheckUrl": "" },
+  "ticketWebhook": { "url": "", "secret": "" },
+  "radio": {
+    "renameChannel": true,
+    "channelPrefix": "Radio",
+    "youtubeCookies": "",
+    "cookiesFile": ""
+  }
+}

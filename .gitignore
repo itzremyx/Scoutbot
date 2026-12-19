@@ -4,6 +4,8 @@ data/
 .npm/
 
 .env
+# Holds secrets (Discord token, AI key, GitHub token, dashboard token).
+config.json
 
 # never commit deployment credentials
 .enzonic/

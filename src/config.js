@@ -10,7 +10,7 @@ const envNumber = (name, fallback) => {
   return raw && Number.isFinite(value) ? value : fallback;
 };
 
-// Secrets pasted into .env often keep spaces, newlines or surrounding quotes.
+// Secrets pasted into config files often keep spaces, newlines or surrounding quotes.
 const cleanSecret = (value) => (value ?? '').trim().replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
 
 // dotenv keeps the first occurrence of a key, so a stale token left above a new one keeps
@@ -32,9 +32,10 @@ function warnOnDuplicateEnvKeys(keys) {
 
 warnOnDuplicateEnvKeys(['GITHUB_TOKEN']);
 
-// Human-editable, non-secret settings live in config.json at the repo root, so channels, roles
-// and models can be changed without touching .env (reserved for secrets and deploy-injected
-// values). Values in config.json win; .env is used as a fallback when a key is missing.
+// All settings live in config.json at the repo root: secrets, channels, roles, models, limits.
+// This file is git-ignored because it holds tokens, so a fresh clone uses config.example.json
+// as a template. `.env` is still read when present so deploy-injected values keep working, and
+// environment variables always win over config.json (same as before).
 function readFileConfig() {
   try {
     return JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
@@ -44,96 +45,118 @@ function readFileConfig() {
   }
 }
 
-// config.json lists support/staff roles as an array; .env uses a comma-separated string.
-// .env wins when set so deploy-injected values keep working; config.json fills the gaps.
+// Returns the first usable value: a non-empty env var, then a config.json value, then the default.
+function pick(envName, fileValue, fallback) {
+  const raw = process.env[envName];
+  if (raw !== undefined && String(raw).trim() !== '') return String(raw).trim();
+  if (fileValue !== undefined && fileValue !== null && fileValue !== '') return fileValue;
+  return fallback;
+}
+
+// config.json stores lists as arrays; .env uses a comma-separated string. Env wins when set.
 function roleList(fileValue, envName, fallback) {
   const envValue = process.env[envName];
-  const source = envValue ? envValue.split(',') : (Array.isArray(fileValue) && fileValue.length ? fileValue : fallback.split(','));
+  const source = envValue
+    ? envValue.split(',')
+    : (Array.isArray(fileValue) && fileValue.length ? fileValue : fallback.split(','));
   return source.map((id) => String(id).trim()).filter(Boolean);
+}
+
+function pickBool(envName, fileValue, fallback) {
+  const raw = process.env[envName];
+  if (raw !== undefined && String(raw).trim() !== '') return String(raw).trim() !== 'false';
+  if (typeof fileValue === 'boolean') return fileValue;
+  return fallback;
 }
 
 function buildConfig() {
   const file = readFileConfig();
-  const chatBaseUrl = (process.env.AI_BASE_URL || 'https://scoutcode.dev/v1').replace(/\/+$/, '');
-  const imageBaseUrl = (process.env.AI_IMAGE_BASE_URL || chatBaseUrl).replace(/\/+$/, '');
+  const secrets = file.secrets || {};
+
+  const chatBaseUrl = String(pick('AI_BASE_URL', file.ai?.baseUrl, 'https://scoutcode.dev/v1')).replace(/\/+$/, '');
+  const imageBaseUrl = String(pick('AI_IMAGE_BASE_URL', file.ai?.imageBaseUrl, chatBaseUrl)).replace(/\/+$/, '');
+  const siteUrl = String(
+    pick('SCOUTCODE_SITE_URL', file.siteUrl, chatBaseUrl.replace(/\/v1\/?$/, '')),
+  ).replace(/\/+$/, '');
+
   return {
-    token: process.env.DISCORD_TOKEN,
-    githubToken: cleanSecret(process.env.GITHUB_TOKEN) || undefined,
+    token: pick('DISCORD_TOKEN', secrets.discordToken),
+    githubToken: cleanSecret(pick('GITHUB_TOKEN', secrets.githubToken)) || undefined,
     // Repository watched for changelogs and used as the tracker for /report issues.
-    githubRepo: process.env.GITHUB_REPO || 'itzremyx/Scoutbot',
-    discordBotSecret: process.env.DISCORD_BOT_SECRET || '',
-    siteUrl: (process.env.SCOUTCODE_SITE_URL || (process.env.AI_BASE_URL || 'https://scoutcode.dev/v1').replace(/\/v1\/?$/, '')).replace(/\/+$/, ''),
+    githubRepo: pick('GITHUB_REPO', file.githubRepo, 'itzremyx/Scoutbot'),
+    discordBotSecret: cleanSecret(pick('DISCORD_BOT_SECRET', secrets.discordBotSecret)),
+    siteUrl,
     owner: {
       name: file.owner?.name || 'Gentra',
-      id: process.env.BOT_OWNER_ID || file.owner?.id || '1561860035158736898',
+      id: pick('BOT_OWNER_ID', file.owner?.id, '1561860035158736898'),
     },
     // The single Discord server this installation runs for. Used to register slash commands
     // and as the fallback target for DM appeals.
-    mainGuildId: process.env.MAIN_GUILD_ID || file.mainGuildId || '1565465623910424586',
+    mainGuildId: pick('MAIN_GUILD_ID', file.mainGuildId, '1565465623910424586'),
     // Health alerts: a Discord webhook (works even before login) and an optional external
     // heartbeat URL (e.g. healthchecks.io) pinged every 5 minutes.
-    alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || '',
-    healthcheckUrl: process.env.HEALTHCHECK_URL || '',
+    alertWebhookUrl: pick('ALERT_WEBHOOK_URL', file.alerts?.webhookUrl, ''),
+    healthcheckUrl: pick('HEALTHCHECK_URL', file.alerts?.healthcheckUrl, ''),
     // External integration webhook: called when a ticket closes so an external workflow
     // (GitHub, Trello, Notion, Zapier...) can archive the ticket.
-    ticketWebhookUrl: process.env.TICKET_WEBHOOK_URL || '',
-    ticketWebhookSecret: process.env.TICKET_WEBHOOK_SECRET || '',
+    ticketWebhookUrl: pick('TICKET_WEBHOOK_URL', file.ticketWebhook?.url, ''),
+    ticketWebhookSecret: cleanSecret(pick('TICKET_WEBHOOK_SECRET', secrets.ticketWebhookSecret || file.ticketWebhook?.secret)),
     // Minimal read-only status dashboard. Disabled unless a token is set.
     // DASHBOARD_PORT wins; otherwise fall back to the panel's allocated PORT (Enzonic exports
     // SERVER_PORT as PORT), so the page is reachable through the server's public allocation.
     dashboard: {
-      port: envNumber('DASHBOARD_PORT', envNumber('PORT', 3000)),
-      token: process.env.DASHBOARD_TOKEN || '',
+      port: envNumber('DASHBOARD_PORT', envNumber('PORT', Number(file.dashboard?.port) || 3000)),
+      token: pick('DASHBOARD_TOKEN', secrets.dashboardToken || file.dashboard?.token, ''),
     },
     defaultPersonality: 'A professional support assistant: polite, factual and helpful. You answer the question that was asked and nothing more.',
     // Pinged when the AI cannot help. Empty if SUPPORT_USER_ID is not set: the bot never pings
     // a stranger just because an operator forgot to configure their own support contact.
     // The 3 main support role IDs pinged when the assistant cannot resolve a ticket.
     supportRoleIds: roleList(file.roles?.support, 'SUPPORT_ROLE_IDS', '1568020506123173960,1568020415903834132,1568034634116243456'),
-    supportUserId: process.env.SUPPORT_USER_ID || file.supportUserId || '',
+    supportUserId: pick('SUPPORT_USER_ID', file.supportUserId, ''),
     ai: {
-      apiKey: process.env.AI_API_KEY,
+      apiKey: pick('AI_API_KEY', secrets.aiApiKey),
       baseUrl: chatBaseUrl,
-      model: process.env.AI_MODEL || file.ai?.model || 'minimax-m3.1-flash',
+      model: pick('AI_MODEL', file.ai?.model, 'minimax-m3.1-flash'),
       // The fallback model must exist on AI_BASE_URL. If you switch to a different OpenAI-compatible
       // endpoint that does not serve nemotron-3.5-super-vl, set AI_MODEL_FALLBACK to a model it does serve.
-      fallbackModel: process.env.AI_MODEL_FALLBACK || file.ai?.fallbackModel || 'nemotron-3.5-super-vl',
-      visionModel: process.env.AI_VISION_MODEL || file.ai?.visionModel || 'auto',
-      reasoningEffort: process.env.AI_REASONING_EFFORT ?? file.ai?.reasoningEffort ?? 'medium',
+      fallbackModel: pick('AI_MODEL_FALLBACK', file.ai?.fallbackModel, 'nemotron-3.5-super-vl'),
+      visionModel: pick('AI_VISION_MODEL', file.ai?.visionModel, 'auto'),
+      reasoningEffort: pick('AI_REASONING_EFFORT', file.ai?.reasoningEffort, 'medium'),
       maxTokens: 2048,
       timeoutMs: 180_000,
-      imageModel: process.env.AI_IMAGE_MODEL || file.ai?.imageModel || 'gpt-5-mini-image',
+      imageModel: pick('AI_IMAGE_MODEL', file.ai?.imageModel, 'gpt-5-mini-image'),
       imageBaseUrl,
-      imageEndpoint: process.env.AI_IMAGE_ENDPOINT || '/images/generations',
-      imageApiKey: process.env.AI_IMAGE_API_KEY || process.env.AI_API_KEY,
-      imageDailyLimit: envNumber('AI_IMAGE_DAILY_LIMIT', 50),
-      imagePerUserLimit: envNumber('AI_IMAGE_PER_USER_LIMIT', 2),
+      imageEndpoint: pick('AI_IMAGE_ENDPOINT', file.ai?.imageEndpoint, '/images/generations'),
+      imageApiKey: cleanSecret(pick('AI_IMAGE_API_KEY', secrets.aiImageApiKey)) || pick('AI_API_KEY', secrets.aiApiKey),
+      imageDailyLimit: envNumber('AI_IMAGE_DAILY_LIMIT', Number(file.ai?.imageDailyLimit) || 50),
+      imagePerUserLimit: envNumber('AI_IMAGE_PER_USER_LIMIT', Number(file.ai?.imagePerUserLimit) || 2),
       messagePerUserDailyLimit: envNumber('AI_MESSAGE_PER_USER_DAILY_LIMIT', 30),
       imageTimeoutMs: 120_000,
-      dailyTokenLimit: envNumber('AI_DAILY_TOKEN_LIMIT', 1_000_000),
-      cooldownSeconds: envNumber('AI_COOLDOWN_SECONDS', 5),
+      dailyTokenLimit: envNumber('AI_DAILY_TOKEN_LIMIT', Number(file.ai?.dailyTokenLimit) || 1_000_000),
+      cooldownSeconds: envNumber('AI_COOLDOWN_SECONDS', Number(file.ai?.cooldownSeconds) || 5),
     },
-    aiChannelId: process.env.AI_CHANNEL_ID || file.channels?.ai || '1568689660245450993',
-    updateChannelId: process.env.UPDATE_CHANNEL_ID || file.channels?.updates || '1566490353748680814',
+    aiChannelId: pick('AI_CHANNEL_ID', file.channels?.ai, '1568689660245450993'),
+    updateChannelId: pick('UPDATE_CHANNEL_ID', file.channels?.updates, '1566490353748680814'),
     // Role pinged when a new version is announced in the update channel (empty = no ping).
-    updatePingRoleId: process.env.UPDATE_PING_ROLE_ID || file.roles?.updatePing || '',
-    changelogChannelId: process.env.CHANGELOG_CHANNEL_ID || file.channels?.changelog || '1566490537006202880',
-    botRepoChannelId: process.env.BOT_REPO_CHANNEL_ID || file.channels?.botRepo || '1568689855284777144',
+    updatePingRoleId: pick('UPDATE_PING_ROLE_ID', file.roles?.updatePing, ''),
+    changelogChannelId: pick('CHANGELOG_CHANNEL_ID', file.channels?.changelog, '1566490537006202880'),
+    botRepoChannelId: pick('BOT_REPO_CHANNEL_ID', file.channels?.botRepo, '1568689855284777144'),
     // Forum channel used by /suggest.
-    suggestionChannelId: process.env.SUGGESTION_CHANNEL_ID || file.channels?.suggestions || '1566492469393227866',
+    suggestionChannelId: pick('SUGGESTION_CHANNEL_ID', file.channels?.suggestions, '1566492469393227866'),
     // Roles allowed to use suggestion staff actions such as /mark.
     suggestionStaffRoleIds: roleList(file.roles?.suggestionStaff, 'SUGGESTION_STAFF_ROLE_IDS', '1568020506123173960,1568020415903834132,1568034634116243456'),
     // Role given to every member who joins (set by /setup; 0 = disabled).
-    autoRoleId: process.env.AUTO_ROLE_ID || file.roles?.autoRole || '1566953972290289764',
+    autoRoleId: pick('AUTO_ROLE_ID', file.roles?.autoRole, '1566953972290289764'),
     // ScoutRadio: rename the voice channel while a track plays, and feed YouTube either a
     // cookies string or a cookies file (only needed for age-restricted / members-only links).
     radio: {
-      renameChannel: process.env.RADIO_RENAME_CHANNEL !== 'false',
-      channelPrefix: process.env.RADIO_CHANNEL_PREFIX || 'Radio',
-      youtubeCookies: process.env.YOUTUBE_COOKIES || '',
-      cookiesFile: process.env.YTDLP_COOKIES_FILE || '',
+      renameChannel: pickBool('RADIO_RENAME_CHANNEL', file.radio?.renameChannel, true),
+      channelPrefix: pick('RADIO_CHANNEL_PREFIX', file.radio?.channelPrefix, 'Radio'),
+      youtubeCookies: pick('YOUTUBE_COOKIES', file.radio?.youtubeCookies, ''),
+      cookiesFile: pick('YTDLP_COOKIES_FILE', file.radio?.cookiesFile, ''),
     },
-    dataFile: process.env.SCOUT_DATA_FILE || path.join(__dirname, '..', 'data', 'store.json'),
+    dataFile: process.env.SCOUT_DATA_FILE || file.dataFile || path.join(__dirname, '..', 'data', 'store.json'),
     transcriptDir: path.join(__dirname, '..', 'data', 'transcripts'),
   };
 }
@@ -150,8 +173,8 @@ const storeOverrides = {
   updatePingRoleId: 'updatePingRoleId',
 };
 
-// The .env fallbacks are kept aside instead of being read from `config` itself, because the
-// getters below overwrite those keys on `config`: a reload has to update the fallbacks, not try
+// The .env/config.json fallbacks are kept aside instead of being read from `config` itself, because
+// the getters below overwrite those keys on `config`: a reload has to update the fallbacks, not try
 // to assign a getter-only property (that throws "has only a getter").
 let fallbacks = {};
 function applyStoreGetters(source) {
