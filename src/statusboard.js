@@ -7,7 +7,7 @@ const RED = '\u{1F534}';
 const DOT_RE = /^[\u{1F7E2}\u{1F534}\u{1F7E0}\u{1F7E1}]/u;
 const STATUS_DOT = { up: GREEN, degraded: ORANGE, down: RED };
 const CONFIRM_TRIES = 3;
-const CONFIRM_DELAY_MS = 10_000;
+const CONFIRM_DELAY_MS = 30_000;
 const PROBE_TIMEOUT_MS = 15_000;
 
 // A healthy response that still reports known problems counts as degraded (orange):
@@ -203,7 +203,13 @@ function register(client) {
   }
 
   const pollMs = Math.max(30, Number(config.statusBoard?.pollSeconds) || 60) * 1000;
-  const run = () => Promise.all(monitored.map((service) => checkService(service).catch(() => {})));
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    Promise.all(monitored.map((service) => checkService(service).catch(() => {})))
+      .finally(() => { running = false; });
+  };
 
   client.once(Events.ClientReady, () => {
     setTimeout(() => { run(); }, 15_000);

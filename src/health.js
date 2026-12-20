@@ -6,7 +6,7 @@ const AI_PROBE_MS = 15 * 60_000;
 // The endpoint must give the same verdict this many times in a row before any alert is sent,
 // so a single timeout (or a single lucky reply) does not page the webhook.
 const AI_CONFIRM_TRIES = 3;
-const AI_CONFIRM_DELAY_MS = 10_000;
+const AI_CONFIRM_DELAY_MS = 30_000;
 const HEARTBEAT_MS = 5 * 60_000;
 // The gateway is checked every minute and must stay down for both the grace period and
 // GATEWAY_CONFIRM_TRIES checks in a row, so a Discord hiccup or a deploy never pages the owner.
