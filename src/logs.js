@@ -212,24 +212,11 @@ const CHANNEL_ACTIONS = [
 
 // The status board renames its voice channels and its category on every health flip (🟢/🟠/🔴),
 // so those channels are never logged: they would flood the log channel with "Channel updated".
-const STATUS_DOT_RE = /^[\u{1F7E2}\u{1F534}\u{1F7E0}\u{1F7E1}][[\]\s]*/u;
-const stripStatusDot = (name) => String(name ?? '').replace(STATUS_DOT_RE, '').trim();
-
 function isStatusBoardChannel(channelId) {
   const board = config.statusBoard;
   if (!board) return false;
   if (String(board.categoryId || '') === String(channelId)) return true;
   return Array.isArray(board.services) && board.services.some((s) => String(s.channelId || '') === String(channelId));
-}
-
-// True when the only change is the leading status dot (a status board repaint).
-function onlyDotChanged(oldChannel, newChannel, changes) {
-  return (
-    isStatusBoardChannel(newChannel.id) &&
-    changes.length === 1 &&
-    changes[0][0] === 'Name' &&
-    stripStatusDot(oldChannel.name) === stripStatusDot(newChannel.name)
-  );
 }
 
 async function onMessageDelete(message) {
@@ -448,6 +435,7 @@ async function onChannelDelete(channel) {
 
 async function onChannelUpdate(oldChannel, newChannel) {
   if (!newChannel.guild || !shouldLog(newChannel.guild, 'channels')) return;
+  if (isStatusBoardChannel(newChannel.id)) return;
 
   const changes = changesOf(
     ['Name', diff(oldChannel.name, newChannel.name)],
@@ -460,7 +448,6 @@ async function onChannelUpdate(oldChannel, newChannel) {
     ['Permission overwrites', overwriteChanges(oldChannel, newChannel)],
   );
   if (!changes.length) return;
-  if (onlyDotChanged(oldChannel, newChannel, changes)) return;
 
   const entry = await findAudit(newChannel.guild, CHANNEL_ACTIONS, (e) => e.targetId === newChannel.id);
   await post(newChannel.guild, 'info', 'Channel updated', [
